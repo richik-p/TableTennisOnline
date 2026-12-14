@@ -1,0 +1,29 @@
+# Tasks
+
+Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
+
+- [x] 1. Write the spec (`SPEC.md`) and this task list
+- [x] 2. Project scaffold: `package.json`, dependencies, `.gitignore`
+- [x] 3. Shared physics: ball step, shot solver, serve solver, Judge, prediction
+- [x] 4. Shared rules: scoring and serve rotation
+- [x] 5. Unit tests for physics and rules
+- [x] 6. Game server: static files, WebSocket lobby, match state machine
+- [x] 7. Protocol tests: two socket clients through a full game
+- [ ] 8. 3D scene: table, net, paddles, ball, shadows, camera fitting
+- [ ] 9. Input and rally loop: pointer paddle, hit detection, serve, judging
+- [ ] 10. Practice mode with a computer opponent
+- [ ] 11. Online link: matchmaking, relay, lag compensation
+- [ ] 12. Screens and HUD: menu, waiting room, scoreboard, results, rematch
+- [ ] 13. Sound effects
+- [ ] 14. Browser test: two pages play each other; landscape and portrait check
+- [ ] 15. README: how to run, play and deploy
+
+## Log
+
+- **1 Spec** — `SPEC.md` covers game design, physics, netcode, message table, file layout and acceptance checks.
+- **2 Scaffold** — ES-module Node project; `ws` 8 and `three` 0.187 installed; no build step.
+- **3 Physics** — `shared/physics.js`: exact-parabola ball step with net/table/floor collisions, closed-form rally and serve solvers, `Judge`, `predictShot`. Tuned so a still paddle returns in about 1.1 s and a full swing in about 0.6 s.
+- **4 Rules** — `shared/rules.js`: first to 11 by 2, serve every 2 points then every point from 10–10.
+- **5 Unit tests** — 19 tests. Two design changes came out of them: clean hits are now clamped so the ball never lands wide just because the paddle was moving sideways to reach it, and the angle is limited so a clean shot always arrives within the receiver's reach.
+- **6 Server** — `server/index.js` serves `public/`, `shared/` and the two three.js files (gzip, ETag, path-traversal safe, `/healthz`) and hosts the WebSocket at `/ws` with a flood guard and heartbeat. `server/lobby.js` holds rooms, the quick-match queue and the per-match state machine (shot numbers, turn order, timeouts, rematch).
+- **7 Protocol tests** — 10 tests with real sockets against the real server: lobby errors, quick match, a full game with out-of-turn and malformed messages rejected, both timeouts, rematch, disconnect, ping, garbage input.
