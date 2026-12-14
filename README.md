@@ -93,7 +93,7 @@ npm test
 
 Runs the unit tests (physics, shot solving, scoring) and the protocol tests
 (socket clients playing through the real server, including every reconnect
-case).
+case). GitHub Actions runs the same command on every push.
 
 ```bash
 npm run test:browser

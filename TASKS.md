@@ -26,7 +26,7 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [x] 19. Quick reactions between online players
 - [x] 20. Hosting kit: Dockerfile, clean shutdown, connection cap
 - [x] 21. Browser test covers a dropped connection, a page reload and reactions
-- [ ] 22. CI: run the tests on every push
+- [x] 22. CI: run the tests on every push
 
 ## Log
 
@@ -52,6 +52,7 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **19 Reactions** — four fixed phrases sent from a HUD button, keys 1–4 or the result screen, relayed by the server with a rate limit and shown as a bubble at the sender's end. Checking them on a phone showed the HUD had no room left with long names, so narrow screens now use a tighter HUD with the ping as a signal dot.
 - **20 Hosting kit** — `Dockerfile` and `.dockerignore`; the server exits cleanly on `SIGTERM`, clears its timers on close, and turns connections away past `MAX_CLIENTS`. The image was built and run here: page, a WebSocket match, the health check and `docker stop` (244 ms, exit 0) all worked.
 - **21 Browser test** — third run in `test/browser.e2e.js`: reactions both ways, then one player's socket is cut (the other sees the countdown banner, the seat is taken back), then that player's page is reloaded mid-match (same score, same opponent), and the game is played out.
+- **22 CI** — `.github/workflows/test.yml` runs `npm ci` and `npm test` (unit and protocol tests) on every push to `main` and on pull requests. The browser test is not part of it: it needs Playwright and is run by hand.
 
 ## Notes
 
