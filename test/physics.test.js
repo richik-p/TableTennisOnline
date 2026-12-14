@@ -152,7 +152,7 @@ test('Judge: net, out, own side, serve fault, double bounce, miss', () => {
     out = judge.feed(ev, b);
   }
   assert.equal(out, 'miss');
-  assert.ok(-b.z > PADDLE.PLANE_Z + PADDLE.SLAB);
+  assert.ok(-b.z > PADDLE.PLANE_Z + PADDLE.REACH_BACK);
 });
 
 test('a ball dug out from below table level is not called out at once', () => {

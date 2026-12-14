@@ -239,7 +239,7 @@ export class Judge {
       // Past the end line, or falling below the surface: it can no longer land.
       if (zr > TABLE.HL + R * 2 || (b.y < -0.02 && b.vy < 0)) return this.end('out');
     } else if (
-      zr > PADDLE.PLANE_Z + PADDLE.SLAB + 0.01 ||
+      zr > PADDLE.PLANE_Z + PADDLE.REACH_BACK ||
       b.y < PADDLE.Y_MIN - 0.1 ||
       Math.abs(b.x) > PADDLE.X_MAX + PADDLE.HIT_R
     ) {

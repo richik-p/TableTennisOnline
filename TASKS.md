@@ -9,12 +9,12 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [x] 5. Unit tests for physics and rules
 - [x] 6. Game server: static files, WebSocket lobby, match state machine
 - [x] 7. Protocol tests: two socket clients through a full game
-- [ ] 8. 3D scene: table, net, paddles, ball, shadows, camera fitting
-- [ ] 9. Input and rally loop: pointer paddle, hit detection, serve, judging
-- [ ] 10. Practice mode with a computer opponent
-- [ ] 11. Online link: matchmaking, relay, lag compensation
-- [ ] 12. Screens and HUD: menu, waiting room, scoreboard, results, rematch
-- [ ] 13. Sound effects
+- [x] 8. 3D scene: table, net, paddles, ball, shadows, camera fitting
+- [x] 9. Input and rally loop: pointer paddle, hit detection, serve, judging
+- [x] 10. Practice mode with a computer opponent
+- [x] 11. Online link: matchmaking, relay, lag compensation
+- [x] 12. Screens and HUD: menu, waiting room, scoreboard, results, rematch
+- [x] 13. Sound effects
 - [ ] 14. Browser test: two pages play each other; landscape and portrait check
 - [ ] 15. README: how to run, play and deploy
 
@@ -27,3 +27,9 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **5 Unit tests** — 19 tests. Two design changes came out of them: clean hits are now clamped so the ball never lands wide just because the paddle was moving sideways to reach it, and the angle is limited so a clean shot always arrives within the receiver's reach.
 - **6 Server** — `server/index.js` serves `public/`, `shared/` and the two three.js files (gzip, ETag, path-traversal safe, `/healthz`) and hosts the WebSocket at `/ws` with a flood guard and heartbeat. `server/lobby.js` holds rooms, the quick-match queue and the per-match state machine (shot numbers, turn order, timeouts, rematch).
 - **7 Protocol tests** — 10 tests with real sockets against the real server: lobby errors, quick match, a full game with out-of-turn and malformed messages rejected, both timeouts, rematch, disconnect, ping, garbage input.
+- **8 Scene** — `public/js/scene.js`: table, net, paddles, glowing ball with drop shadow and trail, floor light pool; camera auto-fits landscape and portrait. Effects are pooled and shaders precompiled so nothing stutters mid-rally. Own paddle fades as the ball approaches so it never hides the ball.
+- **9 Rally loop** — `public/js/game.js` + `input.js`: pointer-to-plane paddle, swing velocity over a 70 ms window, serve, live judging of incoming shots. Found and fixed in testing: contact is now scored at the closest approach of paddle and ball rather than at first touch, otherwise every upward swing counted as an edge mishit.
+- **10 Practice** — `public/js/local.js`: the same link interface as online, with a bot whose paddle has a top speed, a reaction delay and a reading error (three levels).
+- **11 Online** — `public/js/net.js`: lobby calls, relay, ping. Outgoing balls are slowed by the measured round trip so the opponent's reply lines up.
+- **12 Screens** — menu, waiting room with code and invite link (`/?room=CODE` auto-joins), scoreboard with serve marker and ping, point banners, result screen with rematch, two-press leave.
+- **13 Sound** — `public/js/audio.js`: WebAudio-synthesised paddle, table, net and point sounds, with a mute toggle that is remembered.
