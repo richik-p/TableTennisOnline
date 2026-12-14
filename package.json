@@ -1,0 +1,20 @@
+{
+  "name": "table-tennis-online",
+  "version": "1.0.0",
+  "description": "Two-player online 3D table tennis in the browser",
+  "private": true,
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/physics.test.js test/rules.test.js test/server.test.js",
+    "test:browser": "node test/browser.e2e.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  }
+}

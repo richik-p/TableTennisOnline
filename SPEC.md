@@ -1,0 +1,168 @@
+# Table Tennis Online — Spec
+
+An original, browser-based 3D table tennis game for two players over the
+internet. You move a paddle with the mouse or a finger, the view is from behind
+your end of the table, and a game is first to 11.
+
+It is a table tennis game in the casual "paddle follows your pointer" genre. All
+code, art, sound and naming are original to this project.
+
+## 1. Goals
+
+- Two people on different devices can play a full game against each other with
+  a link or a room code, no account needed.
+- Hitting the ball feels immediate even with real-world latency.
+- Works with mouse and touch, in landscape and portrait.
+- One small Node process serves the page and runs the matches. No build step.
+
+Non-goals for v1: accounts, rankings, spectators, reconnecting to a match after
+a dropped connection, spin physics, doubles.
+
+## 2. Game design
+
+### 2.1 View and controls
+
+- Each player always sees themselves at the near end of the table; the
+  opponent's world is mirrored.
+- The paddle sits on a vertical plane just behind your end of the table and
+  follows the pointer exactly (mouse hover, or drag with a finger; on touch it
+  sits slightly above the finger so it stays visible).
+- **Hit**: automatic when the ball reaches your paddle after bouncing on your
+  side. What the swing does:
+  - sideways paddle speed aims the shot left/right,
+  - upward (forward) paddle speed adds power: faster, flatter, deeper,
+  - a still paddle gives a safe medium "block", a downward pull a short drop.
+  - Contact point matters. The middle of the paddle is clean. The outer ring
+    is a mishit: off the top edge flies long, off the bottom edge drops into
+    the net, off a side edge sprays wide.
+  - Swing far too hard and the ball lands long or wide.
+- **Serve**: the ball hovers at your end and follows your paddle sideways.
+  Click, tap or press Space. The serve bounces once on your side, then on the
+  opponent's side. If you wait 10 s it is served for you.
+
+### 2.2 Rules
+
+- First to 11, win by 2. One game per match, then "Rematch".
+- Serve changes every 2 points, and every point from 10–10.
+- The player who served first swaps on a rematch.
+- A rally shot must cross the net and bounce once on the opponent's side.
+- You lose the point if your shot touches the net, lands off the table, or
+  bounces on your own side (serves excepted); or if the ball bounces twice on
+  your side or gets past you after a legal bounce.
+- Simplifications: any net touch is a fault (no lets), and a ball that has not
+  bounced yet cannot be volleyed — if it reaches your end without bouncing it
+  is out.
+
+### 2.3 Modes
+
+- **Quick match** — paired with the next player who asks.
+- **Play a friend** — creates a room with a 4-letter code and a shareable
+  link (`/?room=CODE`).
+- **Practice** — offline against a computer opponent (easy / medium / hard).
+
+## 3. Physics (shared by client and server-side tooling)
+
+Units are metres and seconds. Origin is the centre of the table surface;
+`x` across, `y` up, `z` along the table. The local player is at `+z`.
+
+- Table 2.74 × 1.525, net 0.1525 high, ball radius 0.024.
+- Ballistic flight with reduced gravity (5 m/s²) so rallies are readable; no
+  drag, no spin. Fixed 240 Hz steps, exact parabola integration.
+- Bounce on table: restitution 0.9, slight horizontal loss. Net stops the ball.
+- Shots are *solved*, not reflected: the swing picks a landing point and a
+  flight time, and the launch velocity is computed in closed form, lifted just
+  enough to clear the net when the shot is meant to.
+- The serve is solved in closed form as two arcs (own side, then over the net).
+- One `Judge` state machine decides how each shot ends: `net`, `out`, `own`,
+  `serve` (hitter's fault) or `miss`, `double` (receiver's fault). The same
+  code judges live balls, predicts shots for the computer opponent, and
+  estimates flight time for lag compensation.
+
+## 4. Netcode
+
+Transport: one WebSocket per player to the game server, JSON messages. The
+server pairs players, relays, keeps the score and enforces turn order.
+
+Authority is split so nobody ever waits on the network to hit a ball:
+
+- **The hitter owns the hit.** Your client detects contact, computes the new
+  trajectory and shows it at once, then sends it.
+- **The receiver owns the outcome.** The client the ball is flying towards
+  simulates it in its own real time and reports how the shot ended.
+- **The server owns the match.** It checks that hits and results come from
+  the right player for the current shot number, awards points, rotates the
+  serve, and tells both clients.
+
+Lag compensation: an incoming ball always starts from the opponent's contact
+point at full speed, so the receiver gets the whole flight time to react. The
+cost is hidden on the outgoing leg: after you hit, your copy of the ball runs
+slightly slow (by `flight / (flight + myRTT + opponentRTT)`) so it arrives at
+the opponent's paddle about when their reply reaches you. A short blend hides
+any remaining gap.
+
+Safety nets: a rally with no reply for 7 s goes to the last hitter; a serve
+not taken within 20 s goes to the receiver; a player who disconnects ends the
+match for the other.
+
+### Messages
+
+| Direction | Type | Fields | Meaning |
+|---|---|---|---|
+| C→S | `quick` / `create` / `join` | `name`, `code` | enter matchmaking |
+| C→S | `cancel` / `leave` | | leave queue, room or match |
+| C→S | `pad` | `x`, `y` | paddle position (≤30 Hz), relayed |
+| C→S | `hit` | `seq`, `p`, `v`, `serve` | I struck the ball |
+| C→S | `res` | `seq`, `o` | the shot `seq` aimed at me ended with outcome `o` |
+| C→S | `rematch` | | play again |
+| C→S | `ping` | `c`, `rtt` | latency probe |
+| S→C | `room` / `queued` / `err` | `code`, `msg` | lobby state |
+| S→C | `start` | `you`, `names`, `points`, `server` | match begins |
+| S→C | `serve` | `server`, `seq` | the server may serve shot `seq` |
+| S→C | `hit` / `pad` | as above | opponent's hit / paddle |
+| S→C | `point` | `winner`, `o`, `score`, `over` | point awarded |
+| S→C | `rematch` / `left` | | opponent wants a rematch / left |
+| S→C | `pong` | `c`, `peer` | probe echo and the opponent's RTT |
+
+Positions and velocities are sent in the sender's own frame; the receiver
+mirrors `x` and `z`.
+
+## 5. Structure
+
+```
+server/index.js     HTTP static files + WebSocket endpoint
+server/lobby.js     rooms, quick-match queue, match state machine
+shared/constants.js dimensions and tuning
+shared/physics.js   ball step, shot and serve solvers, Judge, prediction
+shared/rules.js     scoring and serve rotation
+public/index.html   page and overlays
+public/css/style.css
+public/js/main.js   screens and flow
+public/js/game.js   rally loop, hit detection, lag compensation
+public/js/scene.js  three.js scene, camera fitting, effects
+public/js/input.js  pointer → paddle
+public/js/net.js    WebSocket link
+public/js/local.js  practice link: rules + computer opponent
+public/js/audio.js  synthesised sounds
+test/               unit, protocol and browser tests
+```
+
+Dependencies: `ws` (server), `three` (rendering, served from `node_modules`).
+
+## 6. Look and sound
+
+Original "evening hall" style: plum-to-ember backdrop, deep teal table with
+cream lines, coral paddle for you and blue for the opponent, a warm glowing
+ball with a drop shadow and short trail, bounce rings on the table. Sounds are
+synthesised with WebAudio (paddle, table, net, point won/lost) and can be
+muted.
+
+## 7. Acceptance
+
+- Unit tests: solved shots land where aimed and clear the net; serves bounce
+  on both sides; the Judge classifies each outcome; scoring and serve rotation
+  follow the rules.
+- Protocol test: two socket clients complete a game through the real server,
+  including turn enforcement, timeouts, rematch and disconnect.
+- Browser test: two pages join one room and play points against each other
+  with real pointer input; both scoreboards agree.
+- Visual check in landscape and portrait.
