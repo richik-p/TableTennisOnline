@@ -15,8 +15,8 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [x] 11. Online link: matchmaking, relay, lag compensation
 - [x] 12. Screens and HUD: menu, waiting room, scoreboard, results, rematch
 - [x] 13. Sound effects
-- [ ] 14. Browser test: two pages play each other; landscape and portrait check
-- [ ] 15. README: how to run, play and deploy
+- [x] 14. Browser test: two pages play each other; landscape and portrait check
+- [x] 15. README: how to run, play and deploy
 
 ## Log
 
@@ -33,3 +33,10 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **11 Online** — `public/js/net.js`: lobby calls, relay, ping. Outgoing balls are slowed by the measured round trip so the opponent's reply lines up.
 - **12 Screens** — menu, waiting room with code and invite link (`/?room=CODE` auto-joins), scoreboard with serve marker and ping, point banners, result screen with rematch, two-press leave.
 - **13 Sound** — `public/js/audio.js`: WebAudio-synthesised paddle, table, net and point sounds, with a mute toggle that is remembered.
+- **14 Browser test** — `test/browser.e2e.js`: two headless pages, invite-link join, a full game with real mouse input, rematch, leave. A second run adds 110 ms of lag each way and measures lag compensation: the watched ball was 4 cm off on average (11 cm worst) when the opponent's reply arrived. Layout checked at five screen sizes and touch input on an emulated phone; that turned up and fixed a menu overflow on narrow phones.
+- **15 README** — how to run, play, host and test.
+
+## Notes
+
+- The GitHub repository uses SHA-256 object IDs; the local clone had been created as SHA-1 and could not push, so it was rebuilt as SHA-256 with the same commits.
+- Headless Chromium here renders in software (about 23 fps at 1280×720), so the browser test uses a 640×360 window to hold 60 fps.

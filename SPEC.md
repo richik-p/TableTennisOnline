@@ -35,7 +35,12 @@ a dropped connection, spin physics, doubles.
   - Contact point matters. The middle of the paddle is clean. The outer ring
     is a mishit: off the top edge flies long, off the bottom edge drops into
     the net, off a side edge sprays wide.
-  - Swing far too hard and the ball lands long or wide.
+  - Contact is judged at the closest the paddle gets to the ball while the
+    ball is in the hit zone, not at first touch, so a well-timed swing
+    through the ball is clean.
+  - A clean hit never lands wide and always arrives within the opponent's
+    reach; moving sideways to get to a ball must not throw it off the table.
+    Swing far too hard, though, and it lands long.
 - **Serve**: the ball hovers at your end and follows your paddle sideways.
   Click, tap or press Space. The serve bounces once on your side, then on the
   opponent's side. If you wait 10 s it is served for you.
@@ -104,6 +109,12 @@ Safety nets: a rally with no reply for 7 s goes to the last hitter; a serve
 not taken within 20 s goes to the receiver; a player who disconnects ends the
 match for the other.
 
+The server can add artificial delay to every message (`LAG_MS`) so the
+compensation can be tested and felt. Measured in the browser test with 110 ms
+each way (240 ms ping for both players): the ball a player was watching was
+on average 4 cm, at worst 11 cm, from where the opponent actually struck it
+when the reply arrived. Uncompensated it would be about 1.5 m past the paddle.
+
 ### Messages
 
 | Direction | Type | Fields | Meaning |
@@ -158,11 +169,15 @@ muted.
 
 ## 7. Acceptance
 
+All of the following pass (`npm test`, `npm run test:browser`).
+
 - Unit tests: solved shots land where aimed and clear the net; serves bounce
   on both sides; the Judge classifies each outcome; scoring and serve rotation
   follow the rules.
 - Protocol test: two socket clients complete a game through the real server,
   including turn enforcement, timeouts, rematch and disconnect.
-- Browser test: two pages join one room and play points against each other
-  with real pointer input; both scoreboards agree.
-- Visual check in landscape and portrait.
+- Browser test: two pages join one room through the invite link and play a
+  game against each other with real pointer input; both scoreboards agree,
+  rematch and leaving work, and lag compensation holds under added delay.
+- Visual check at phone portrait, small landscape, tablet, desktop and
+  ultrawide sizes; touch input checked on an emulated phone.

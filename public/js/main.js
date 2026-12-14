@@ -33,6 +33,9 @@ function show(screen) {
   if (screen !== 'game') {
     $('banner').classList.remove('show');
     $('hint').classList.remove('show');
+  } else {
+    // A focused button would swallow the Space key that serves.
+    document.activeElement?.blur();
   }
 }
 
@@ -263,6 +266,7 @@ $('btn-leave').addEventListener('click', () => {
     return;
   }
   btn.classList.add('confirm');
+  btn.blur();
   leaveTimer = setTimeout(() => btn.classList.remove('confirm'), 2500);
 });
 
@@ -274,6 +278,7 @@ function showMute() {
 $('btn-mute').addEventListener('click', () => {
   sound.setMuted(!sound.muted);
   showMute();
+  $('btn-mute').blur();
 });
 showMute();
 

@@ -226,6 +226,7 @@ body[data-screen="game"] #game { cursor: none; }
   position: fixed;
   inset: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* lets the card shrink on narrow screens */
   place-items: center;
   padding: 16px;
   padding-top: max(16px, env(safe-area-inset-top));
@@ -241,7 +242,8 @@ body[data-screen="game"] #game { cursor: none; }
 #over { background: rgba(14, 8, 22, 0.35); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 
 .card {
-  width: min(400px, 100%);
+  width: 100%;
+  max-width: 400px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -396,6 +398,8 @@ input::placeholder { color: var(--ink-faint); }
   h1 { font-size: 30px; }
 }
 @media (max-height: 560px) {
+  #hint { bottom: max(8px, env(safe-area-inset-bottom)); padding: 6px 13px; font-size: 13px; }
+  #banner { top: 20%; }
   .how { display: none; }
   .card { gap: 8px; padding: 16px 18px; }
   h1 { font-size: 26px; }
