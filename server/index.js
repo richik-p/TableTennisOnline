@@ -117,8 +117,12 @@ function serveStatic(req, res) {
  * Build the HTTP + WebSocket server.
  *   points: points needed to win a game (default 11)
  *   timing: overrides for shared TIMING, in milliseconds
+ *   lag:    artificial delay in ms added to every message in each direction,
+ *           for trying the game under bad network conditions
  */
-export function createGameServer({ points, timing } = {}) {
+export function createGameServer({ points, timing, lag = 0 } = {}) {
+  // Equal timeouts fire in the order they were set, so message order is kept.
+  const delayed = (fn) => (lag > 0 ? setTimeout(fn, lag) : fn());
   const lobby = new Lobby({ points, timing });
   const server = http.createServer((req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -132,7 +136,9 @@ export function createGameServer({ points, timing } = {}) {
   wss.on('connection', (ws) => {
     ws.isAlive = true;
     const player = lobby.connect((msg) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+      delayed(() => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+      });
     });
 
     // Simple flood guard: a client legitimately sends ~35 messages a second.
@@ -159,11 +165,13 @@ export function createGameServer({ points, timing } = {}) {
       } catch {
         return;
       }
-      try {
-        lobby.handle(player, msg);
-      } catch (err) {
-        console.error('Error handling message', err);
-      }
+      delayed(() => {
+        try {
+          lobby.handle(player, msg);
+        } catch (err) {
+          console.error('Error handling message', err);
+        }
+      });
     });
     ws.on('close', () => lobby.disconnect(player));
     ws.on('error', () => {});
@@ -195,7 +203,10 @@ export function createGameServer({ points, timing } = {}) {
       clearInterval(heartbeat);
       for (const ws of wss.clients) ws.terminate();
       return new Promise((resolve) => {
-        wss.close(() => server.close(() => resolve()));
+        wss.close(() => {
+          server.close(() => resolve());
+          server.closeAllConnections(); // do not wait for browsers' keep-alive sockets
+        });
       });
     },
   };
@@ -203,7 +214,8 @@ export function createGameServer({ points, timing } = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const points = Number(process.env.POINTS) > 0 ? Number(process.env.POINTS) : undefined;
-  const game = createGameServer({ points });
+  const lag = Math.max(0, Number(process.env.LAG_MS) || 0);
+  const game = createGameServer({ points, lag });
   const port = await game.listen(Number(process.env.PORT) || 3000, process.env.HOST || '0.0.0.0');
   console.log(`Table Tennis Online running at http://localhost:${port}`);
 }

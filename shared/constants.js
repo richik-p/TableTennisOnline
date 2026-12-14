@@ -28,22 +28,25 @@ export const PHYS = {
 
 export const PADDLE = {
   PLANE_Z: 1.49, // the paddle moves on the vertical plane z = PLANE_Z
-  R: 0.085, // blade radius (visual)
+  R: 0.1, // blade radius as drawn (a little larger than a real one)
   HIT_R: 0.145, // ball centre within this distance of paddle centre is a hit
   CLEAN: 0.58, // fraction of HIT_R that counts as a clean contact
-  SLAB: 0.09, // half depth of the zone around the plane where contact can happen
+  // Contact can happen while the ball is between REACH_FRONT before the plane
+  // and REACH_BACK past it; after that it has got past the paddle.
+  REACH_FRONT: 0.12,
+  REACH_BACK: 0.07,
   X_MAX: 1.15,
   Y_MIN: -0.12,
   Y_MAX: 0.78,
 };
 
 export const SWING = {
-  V_FULL: 3.4, // upward paddle speed (m/s) that gives full power
+  V_FULL: 4.0, // upward paddle speed (m/s) that gives full power
   BASE_POWER: 0.3, // power of a still paddle
   MAX_POWER: 1.22, // anything above 1 overshoots the table
   AIM: 0.32, // metres of sideways aim per m/s of sideways paddle speed
   AIM_MAX: 0.66, // a clean hit never aims wider than this (table half width is 0.76)
-  REACH_X: 1.0, // ... and never crosses the far paddle plane wider than this
+  REACH_X: 0.92, // ... and never crosses the far paddle plane wider than this
   POS_AIM: 0.32, // how much the contact x carries over to the landing x
   T_SLOW: 0.98, // flight time to the bounce at zero power
   T_FAST: 0.5, // ... and at full power

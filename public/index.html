@@ -1,1 +1,113 @@
-<!doctype html><canvas id="game"></canvas>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Table Tennis Online</title>
+  <meta name="description" content="Play table tennis against a friend in your browser. First to 11.">
+  <meta name="theme-color" content="#1c0f28">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='27' cy='26' r='20' fill='%23ff6b57'/%3E%3Crect x='36' y='40' width='10' height='22' rx='4' transform='rotate(-40 41 51)' fill='%23d9a066'/%3E%3Ccircle cx='52' cy='14' r='7' fill='%23fff6e2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body data-screen="menu">
+  <canvas id="game"></canvas>
+
+  <header id="hud" hidden>
+    <button id="btn-leave" class="icon-btn" type="button" aria-label="Leave match">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      <span class="label">Leave?</span>
+    </button>
+    <div id="scoreboard">
+      <div class="side me">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="name" id="name-me">You</span>
+        <span class="pts" id="pts-me">0</span>
+      </div>
+      <span class="sep" aria-hidden="true">:</span>
+      <div class="side opp">
+        <span class="pts" id="pts-opp">0</span>
+        <span class="name" id="name-opp">Opponent</span>
+        <span class="dot" aria-hidden="true"></span>
+      </div>
+    </div>
+    <div class="hud-right">
+      <span id="ping" hidden></span>
+      <button id="btn-mute" class="icon-btn" type="button" aria-label="Sound on" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>
+          <path class="waves" d="M15.5 9a4.2 4.2 0 010 6M18 6.5a7.8 7.8 0 010 11"/>
+          <path class="cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="banner" aria-live="polite">
+    <div class="title"></div>
+    <div class="sub"></div>
+  </div>
+  <div id="hint" aria-live="polite"></div>
+
+  <main id="menu" class="screen">
+    <div class="card">
+      <h1>Table Tennis <span>Online</span></h1>
+      <p class="tag">First to 11. Two players, anywhere.</p>
+
+      <label class="field">
+        <span>Your name</span>
+        <input id="name" type="text" maxlength="16" autocomplete="nickname" placeholder="Player">
+      </label>
+
+      <button id="btn-quick" class="btn primary" type="button">Quick match</button>
+      <button id="btn-create" class="btn" type="button">Play a friend</button>
+      <form id="join-form" class="row">
+        <input id="code" type="text" maxlength="4" placeholder="Room code" aria-label="Room code"
+               autocapitalize="characters" autocomplete="off" spellcheck="false">
+        <button class="btn" type="submit">Join</button>
+      </form>
+      <p id="menu-error" class="error" role="alert"></p>
+
+      <div class="divider"><span>or practise against the computer</span></div>
+      <div class="row three">
+        <button class="btn small" type="button" data-level="easy">Easy</button>
+        <button class="btn small" type="button" data-level="medium">Medium</button>
+        <button class="btn small" type="button" data-level="hard">Hard</button>
+      </div>
+
+      <ul class="how">
+        <li><b>Move</b> the mouse, or drag a finger, to move your paddle.</li>
+        <li><b>Swing up</b> through the ball for power, sideways to aim.</li>
+        <li><b>Click</b>, tap or press Space to serve.</li>
+      </ul>
+    </div>
+  </main>
+
+  <section id="wait" class="screen" hidden>
+    <div class="card center">
+      <h2 id="wait-title">Waiting for your friend</h2>
+      <div id="wait-room">
+        <div class="code" id="room-code" aria-label="Room code"></div>
+        <button id="btn-copy" class="btn primary" type="button">Copy invite link</button>
+        <p class="muted">Send them the link or the code. The game starts as soon as they join.</p>
+      </div>
+      <div class="spinner" aria-hidden="true"></div>
+      <button id="btn-cancel" class="btn ghost" type="button">Cancel</button>
+    </div>
+  </section>
+
+  <section id="over" class="screen" hidden>
+    <div class="card center">
+      <h2 id="over-title"></h2>
+      <div id="over-score"></div>
+      <p id="over-note" class="muted"></p>
+      <button id="btn-rematch" class="btn primary" type="button">Rematch</button>
+      <button id="btn-menu" class="btn ghost" type="button">Back to menu</button>
+    </div>
+  </section>
+
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
