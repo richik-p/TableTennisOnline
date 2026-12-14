@@ -15,8 +15,7 @@ code, art, sound and naming are original to this project.
 - Works with mouse and touch, in landscape and portrait.
 - One small Node process serves the page and runs the matches. No build step.
 
-Non-goals for v1: accounts, rankings, spectators, reconnecting to a match after
-a dropped connection, spin physics, doubles.
+Non-goals: accounts, rankings, spectators, spin physics, doubles.
 
 ## 2. Game design
 
@@ -65,6 +64,17 @@ a dropped connection, spin physics, doubles.
   link (`/?room=CODE`).
 - **Practice** — offline against a computer opponent (easy / medium / hard).
 
+### 2.4 Around the rally
+
+- **Rally counter** — from the fourth hit of a point a small "Rally N" chip
+  shows under the scoreboard.
+- **Result screen** — the score, the longest rally of the match and how long
+  it took.
+- **Reactions** (online only) — four fixed phrases: "Nice shot!", "Oops!",
+  "Wow!", "Good game". Sent from the speech-bubble button, the keys 1–4, or
+  the result screen. They appear as a bubble at the sender's end of the table.
+  Fixed phrases only, so there is nothing to moderate.
+
 ## 3. Physics (shared by client and server-side tooling)
 
 Units are metres and seconds. Origin is the centre of the table surface;
@@ -106,8 +116,27 @@ the opponent's paddle about when their reply reaches you. A short blend hides
 any remaining gap.
 
 Safety nets: a rally with no reply for 7 s goes to the last hitter; a serve
-not taken within 20 s goes to the receiver; a player who disconnects ends the
-match for the other.
+not taken within 20 s goes to the receiver.
+
+### Dropped connections
+
+Leaving on purpose (the Leave button) ends the match for both at once. A
+connection that just drops mid-game does not:
+
+- The server keeps the seat for 15 s, puts the match on hold, and tells the
+  other player, who sees a countdown.
+- Each seat has a secret token, sent with `start`. The client reconnects by
+  itself and sends `resume` with the room code and token; so does a page that
+  was reloaded (the seat is kept in `sessionStorage` for that tab).
+- When both players are present again the interrupted point is replayed: same
+  server, same score. Nothing that arrives while the match is on hold counts.
+- A `resume` on a seat whose old socket still looks alive takes the seat over
+  and closes the old socket; clients often notice a dead link before the
+  server does.
+- If the seat is not reclaimed in time the other player is told the opponent
+  left. A seat gets four reconnects per game; a fifth drop forfeits, so a
+  point cannot be dodged for ever by pulling the plug.
+- Once the game is over there is nothing to hold: a drop simply closes the room.
 
 The server can add artificial delay to every message (`LAG_MS`) so the
 compensation can be tested and felt. Measured in the browser test with 110 ms
@@ -121,13 +150,18 @@ when the reply arrived. Uncompensated it would be about 1.5 m past the paddle.
 |---|---|---|---|
 | C→S | `quick` / `create` / `join` | `name`, `code` | enter matchmaking |
 | C→S | `cancel` / `leave` | | leave queue, room or match |
+| C→S | `resume` | `code`, `token` | take back my seat after a drop or reload |
+| C→S | `emote` | `id` | send reaction number `id` (rate limited) |
 | C→S | `pad` | `x`, `y` | paddle position (≤30 Hz), relayed |
 | C→S | `hit` | `seq`, `p`, `v`, `serve` | I struck the ball |
 | C→S | `res` | `seq`, `o` | the shot `seq` aimed at me ended with outcome `o` |
 | C→S | `rematch` | | play again |
 | C→S | `ping` | `c`, `rtt` | latency probe |
 | S→C | `room` / `queued` / `err` | `code`, `msg` | lobby state |
-| S→C | `start` | `you`, `names`, `points`, `server` | match begins |
+| S→C | `start` | `you`, `names`, `points`, `server`, `score`, `code`, `token` | match begins; `token` is the key to this seat |
+| S→C | `resumed` | same as `start` | you are back in your seat |
+| S→C | `away` / `back` | `grace` | opponent dropped (ms their seat is held) / returned |
+| S→C | `emote` | `id` | opponent's reaction |
 | S→C | `serve` | `server`, `seq` | the server may serve shot `seq` |
 | S→C | `hit` / `pad` | as above | opponent's hit / paddle |
 | S→C | `point` | `winner`, `o`, `score`, `over` | point awarded |
@@ -151,10 +185,11 @@ public/js/main.js   screens and flow
 public/js/game.js   rally loop, hit detection, lag compensation
 public/js/scene.js  three.js scene, camera fitting, effects
 public/js/input.js  pointer → paddle
-public/js/net.js    WebSocket link
+public/js/net.js    WebSocket link, reconnect
 public/js/local.js  practice link: rules + computer opponent
 public/js/audio.js  synthesised sounds
 test/               unit, protocol and browser tests
+Dockerfile          container image for hosting
 ```
 
 Dependencies: `ws` (server), `three` (rendering, served from `node_modules`).
@@ -175,9 +210,13 @@ All of the following pass (`npm test`, `npm run test:browser`).
   on both sides; the Judge classifies each outcome; scoring and serve rotation
   follow the rules.
 - Protocol test: two socket clients complete a game through the real server,
-  including turn enforcement, timeouts, rematch and disconnect.
+  including turn enforcement, timeouts, rematch, leaving, and every reconnect
+  case (drop and resume, takeover, both players away, grace expiry, bad token,
+  too many drops), reactions, and a full server.
 - Browser test: two pages join one room through the invite link and play a
   game against each other with real pointer input; both scoreboards agree,
-  rematch and leaving work, and lag compensation holds under added delay.
+  rematch and leaving work, and lag compensation holds under added delay. A
+  third run drops one player's connection and then reloads their page
+  mid-match; both times they land back in the same game with the same score.
 - Visual check at phone portrait, small landscape, tablet, desktop and
   ultrawide sizes; touch input checked on an emulated phone.

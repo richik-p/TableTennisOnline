@@ -77,7 +77,12 @@ export const TIMING = {
   POINT_PAUSE: 1900,
   RALLY_TIMEOUT: 7000,
   SERVE_TIMEOUT: 20000,
+  RESUME_GRACE: 15000, // how long a dropped player's seat is kept
+  RESUME_DELAY: 1500, // pause before the point is replayed once they are back
 };
+
+// Quick reactions a player can send during an online match, by index.
+export const EMOTES = ['Nice shot!', 'Oops!', 'Wow!', 'Good game'];
 
 // How a shot can end. FAULTS cost the hitter the point; the rest cost the receiver.
 export const FAULTS = ['net', 'out', 'own', 'serve'];

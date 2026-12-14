@@ -18,6 +18,16 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [x] 14. Browser test: two pages play each other; landscape and portrait check
 - [x] 15. README: how to run, play and deploy
 
+### Milestone 2: playing it for real
+
+- [x] 16. Reconnect: hold a dropped player's seat and resume the match
+- [x] 17. Protocol tests for every reconnect case
+- [x] 18. Rally counter and match statistics on the result screen
+- [x] 19. Quick reactions between online players
+- [x] 20. Hosting kit: Dockerfile, clean shutdown, connection cap
+- [x] 21. Browser test covers a dropped connection, a page reload and reactions
+- [ ] 22. CI: run the tests on every push
+
 ## Log
 
 - **1 Spec** — `SPEC.md` covers game design, physics, netcode, message table, file layout and acceptance checks.
@@ -36,7 +46,15 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **14 Browser test** — `test/browser.e2e.js`: two headless pages, invite-link join, a full game with real mouse input, rematch, leave. A second run adds 110 ms of lag each way and measures lag compensation: the watched ball was 4 cm off on average (11 cm worst) when the opponent's reply arrived. Layout checked at five screen sizes and touch input on an emulated phone; that turned up and fixed a menu overflow on narrow phones.
 - **15 README** — how to run, play, host and test.
 
+- **16 Reconnect** — `server/lobby.js` gives each seat a token and, when a connection drops mid-game, holds the seat for 15 s with the match on hold; `resume` takes the seat back and the interrupted point is replayed. `public/js/net.js` reconnects by itself and keeps the seat in `sessionStorage`, so a page reload returns to the same match. Leave now says goodbye explicitly, so leaving still ends the match at once. Four reconnects per seat per game, then a drop forfeits.
+- **17 Reconnect tests** — 9 new protocol tests: drop and resume (score kept, same server, next shot number), messages ignored while on hold, grace expiry, wrong room or token, takeover of a seat whose old socket is still open, both players away, the reconnect limit, and a drop after game over.
+- **18 Rally counter and stats** — a "Rally N" chip from the fourth hit; the result screen shows the longest rally and the match time.
+- **19 Reactions** — four fixed phrases sent from a HUD button, keys 1–4 or the result screen, relayed by the server with a rate limit and shown as a bubble at the sender's end. Checking them on a phone showed the HUD had no room left with long names, so narrow screens now use a tighter HUD with the ping as a signal dot.
+- **20 Hosting kit** — `Dockerfile` and `.dockerignore`; the server exits cleanly on `SIGTERM`, clears its timers on close, and turns connections away past `MAX_CLIENTS`. The image was built and run here: page, a WebSocket match, the health check and `docker stop` (244 ms, exit 0) all worked.
+- **21 Browser test** — third run in `test/browser.e2e.js`: reactions both ways, then one player's socket is cut (the other sees the countdown banner, the seat is taken back), then that player's page is reloaded mid-match (same score, same opponent), and the game is played out.
+
 ## Notes
 
 - The GitHub repository uses SHA-256 object IDs; the local clone had been created as SHA-1 and could not push, so it was rebuilt as SHA-256 with the same commits.
+- Building the image here needed the base image from a mirror and the sandbox proxy's certificate passed in, because Docker Hub rate-limits this network; the committed `Dockerfile` is the plain version.
 - Headless Chromium here renders in software (about 23 fps at 1280×720), so the browser test uses a 640×360 window to hold 60 fps.

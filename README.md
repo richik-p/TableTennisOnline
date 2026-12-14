@@ -31,6 +31,7 @@ Settings (environment variables):
 | `HOST` | `0.0.0.0` | Address to bind |
 | `POINTS` | `11` | Points needed to win a game |
 | `LAG_MS` | `0` | Adds this delay to every message in each direction, to feel what a bad connection is like |
+| `MAX_CLIENTS` | `1000` | Connections accepted at once; more are turned away |
 
 ## How to play
 
@@ -48,6 +49,15 @@ Modes: **Quick match** pairs you with the next player who asks, **Play a
 friend** gives you a 4-letter code and an invite link, and **Easy / Medium /
 Hard** start a practice game against the computer.
 
+Online extras:
+
+- **Reactions.** The speech-bubble button, or the keys **1–4**, send "Nice
+  shot!", "Oops!", "Wow!" or "Good game" to your opponent.
+- **Dropped connections.** If your connection drops, or you reload the page,
+  the game reconnects by itself and the point is replayed. Your seat is held
+  for 15 seconds; your opponent sees a countdown. Pressing Leave ends the match
+  straight away.
+
 ## Playing over the internet
 
 The game is one Node process that serves the page and runs matches over a
@@ -59,6 +69,18 @@ WebSockets (a static-file host is not enough).
 - The server reads the port from `PORT` and answers `GET /healthz` with `ok`
   for health checks.
 - Put it behind HTTPS and the client switches to `wss://` by itself.
+- On `SIGTERM` it closes its connections and exits, so deploys and restarts
+  are clean.
+
+Or as a container, with the `Dockerfile` in this repository:
+
+```bash
+docker build -t table-tennis-online .
+```
+
+```bash
+docker run --rm -p 3000:3000 table-tennis-online
+```
 
 All match state is held in memory in that one process, so run a single
 instance; restarting it ends the games in progress.
@@ -70,16 +92,17 @@ npm test
 ```
 
 Runs the unit tests (physics, shot solving, scoring) and the protocol tests
-(two socket clients playing through the real server).
+(socket clients playing through the real server, including every reconnect
+case).
 
 ```bash
 npm run test:browser
 ```
 
 Opens two headless Chromium pages, joins them to one room and has them play
-each other with real mouse input, first on a clean connection and then with
-110 ms of added lag each way. Needs [Playwright](https://playwright.dev) with
-Chromium available to Node.
+each other with real mouse input: on a clean connection, with 110 ms of added
+lag each way, and through a dropped connection and a page reload. Needs
+[Playwright](https://playwright.dev) with Chromium available to Node.
 
 ## Layout
 

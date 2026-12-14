@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createGameServer } from '../server/index.js';
 
-const TIMING = { START_DELAY: 30, POINT_PAUSE: 30, RALLY_TIMEOUT: 250, SERVE_TIMEOUT: 400 };
+const TIMING = {
+  START_DELAY: 30,
+  POINT_PAUSE: 30,
+  RALLY_TIMEOUT: 250,
+  SERVE_TIMEOUT: 400,
+  RESUME_GRACE: 300,
+  RESUME_DELAY: 30,
+};
 let game;
 let port;
 
@@ -45,6 +52,9 @@ async function client() {
       return !inbox.some((m) => m.t === type);
     },
     close: () => new Promise((resolve) => { ws.once('close', resolve); ws.close(); }),
+    // Cut the connection without a goodbye, as a lost network would.
+    drop: () => new Promise((resolve) => { ws.once('close', resolve); ws.terminate(); }),
+    closed: () => new Promise((resolve) => { ws.once('close', (code) => resolve(code)); }),
   };
 }
 
@@ -61,7 +71,21 @@ async function match() {
   assert.equal(sa.you, 0);
   assert.equal(sb.you, 1);
   assert.equal(sa.points, 3);
-  return { players: [a, b], start: sa, code };
+  assert.equal(sa.code, code);
+  assert.notEqual(sa.token, sb.token);
+  return { players: [a, b], start: sa, code, tokens: [sa.token, sb.token] };
+}
+
+// Take the serve and have the receiver miss it, so the server wins the point.
+async function winServe(players) {
+  const { server, seq } = await players[0].next('serve');
+  await players[1].next('serve');
+  players[server].send({ t: 'hit', seq, ...HIT, serve: 1 });
+  await players[1 - server].next('hit');
+  players[1 - server].send({ t: 'res', seq, o: 'miss' });
+  const point = await players[0].next('point');
+  await players[1].next('point');
+  return point;
 }
 
 const HIT = { p: [0.1, 0.3, 1.44], v: [0.5, -0.3, -2.7] };
@@ -241,14 +265,174 @@ test('rematch needs both players and swaps the first server', async () => {
   await Promise.all(players.map((p) => p.close()));
 });
 
-test('when a player disconnects the other is told and the room is gone', async () => {
+test('when a player leaves the other is told at once and the room is gone', async () => {
   const { players: [a, b], code } = await match();
-  await a.close();
-  await b.next('left');
+  a.send({ t: 'leave' });
+  await b.next('left', 150);
   b.send({ t: 'join', name: 'Bob', code });
   assert.match((await b.next('err')).msg, /No room/);
-  assert.equal(game.lobby.rooms.size, 0);
+  assert.ok(!game.lobby.rooms.has(code));
+  await Promise.all([a.close(), b.close()]);
+});
+
+test('a dropped player can come back: the point is replayed and the score kept', async () => {
+  const { players: [a, b], code, tokens } = await match();
+  const first = await winServe([a, b]);
+  const { server, seq } = await a.next('serve');
+  await b.next('serve');
+  const players = [a, b];
+  players[server].send({ t: 'hit', seq, ...HIT, serve: 1 });
+  await players[1 - server].next('hit');
+
+  // Ann's connection dies in the middle of the rally.
+  await a.drop();
+  assert.deepEqual(await b.next('away'), { t: 'away', grace: TIMING.RESUME_GRACE });
+  b.send({ t: 'res', seq, o: 'miss' }); // nothing counts while the match is on hold
+  b.send({ t: 'hit', seq: seq + 1, ...HIT, serve: 0 });
+  assert.ok(await b.none('point', 40));
+
+  const a2 = await client();
+  a2.send({ t: 'resume', code, token: tokens[0] });
+  const resumed = await a2.next('resumed');
+  assert.equal(resumed.you, 0);
+  assert.deepEqual(resumed.names, ['Ann', 'Bob']);
+  assert.deepEqual(resumed.score, first.score);
+  assert.equal(resumed.server, server);
+  assert.equal(resumed.token, tokens[0]);
+  await b.next('back');
+
+  // Same server, next shot number: the interrupted point starts again.
+  const again = await a2.next('serve');
+  assert.deepEqual(again, { t: 'serve', server, seq: seq + 1 });
+  assert.deepEqual(await b.next('serve'), again);
+  const now = [a2, b];
+  now[server].send({ t: 'hit', seq: again.seq, ...HIT, serve: 1 });
+  await now[1 - server].next('hit');
+  now[1 - server].send({ t: 'res', seq: again.seq, o: 'miss' });
+  const point = await a2.next('point');
+  assert.equal(point.score[0] + point.score[1], 2);
+  assert.ok(await b.none('left', TIMING.RESUME_GRACE + 60)); // the old grace timer is gone
+  await Promise.all([a2.close(), b.close()]);
+});
+
+test('a seat that is not reclaimed in time ends the match', async () => {
+  const { players: [a, b], code, tokens } = await match();
+  await a.drop();
+  await b.next('away');
+  assert.ok(await b.none('left', TIMING.RESUME_GRACE - 120));
+  await b.next('left', 400);
+  assert.ok(!game.lobby.rooms.has(code));
+  const late = await client();
+  late.send({ t: 'resume', code, token: tokens[0] });
+  assert.match((await late.next('err')).msg, /ended/);
+  await Promise.all([b.close(), late.close()]);
+});
+
+test('resume needs the right room and the right token', async () => {
+  const { players: [a, b], code, tokens } = await match();
+  const c = await client();
+  c.send({ t: 'resume', code, token: 'not-the-token' });
+  assert.match((await c.next('err')).msg, /ended/);
+  c.send({ t: 'resume', code: 'ZZZZ', token: tokens[0] });
+  assert.match((await c.next('err')).msg, /ended/);
+  c.send({ t: 'resume', code });
+  assert.match((await c.next('err')).msg, /ended/);
+  c.send({ t: 'resume', code, token: 0 });
+  assert.match((await c.next('err')).msg, /ended/);
+  // Resuming the seat you already hold changes nothing.
+  a.send({ t: 'resume', code, token: tokens[0] });
+  assert.ok(await b.none('back', 60));
+  assert.ok(await a.none('resumed', 10));
+  // Nobody was disturbed.
+  assert.ok(await b.none('away', 10));
+  await winServe([a, b]);
+  await Promise.all([a.close(), b.close(), c.close()]);
+});
+
+test('a new connection takes over a seat whose old socket still looks alive', async () => {
+  const { players: [a, b], code, tokens } = await match();
+  const { server, seq } = await a.next('serve');
+  await b.next('serve');
+  const gone = a.closed();
+  const a2 = await client();
+  a2.send({ t: 'resume', code, token: tokens[0] });
+  await a2.next('resumed');
+  await b.next('back');
+  assert.equal(await gone, 4001);
+  assert.ok(await b.none('away', 40));
+  assert.deepEqual(await b.next('serve'), { t: 'serve', server, seq });
+  await a2.next('serve');
+  await Promise.all([a2.close(), b.close()]);
+});
+
+test('both players can drop and return; play waits for the second', async () => {
+  const { players: [a, b], code, tokens } = await match();
+  await a.drop();
+  await b.drop();
+  const b2 = await client();
+  b2.send({ t: 'resume', code, token: tokens[1] });
+  assert.equal((await b2.next('resumed')).you, 1);
+  const away = await b2.next('away');
+  assert.ok(away.grace > 0 && away.grace <= TIMING.RESUME_GRACE);
+  assert.ok(await b2.none('serve', 80));
+  const a2 = await client();
+  a2.send({ t: 'resume', code, token: tokens[0] });
+  await a2.next('resumed');
+  await b2.next('back');
+  await a2.next('serve');
+  await b2.next('serve');
+  await Promise.all([a2.close(), b2.close()]);
+});
+
+test('a seat only gets so many reconnects per game', async () => {
+  const { players: [a, b], code, tokens } = await match();
+  let mine = a;
+  for (let i = 0; i < 4; i++) {
+    await mine.drop();
+    await b.next('away');
+    mine = await client();
+    mine.send({ t: 'resume', code, token: tokens[0] });
+    await mine.next('resumed');
+    await b.next('back');
+  }
+  await mine.drop();
+  await b.next('left', 150); // the fifth drop forfeits straight away
+  assert.ok(!game.lobby.rooms.has(code));
   await b.close();
+});
+
+test('after the game is over a dropped connection simply ends the room', async () => {
+  const { players: [a, b], code } = await match();
+  let over = false;
+  while (!over) {
+    const { server, seq } = await a.next('serve', 3000);
+    if (server === 0) a.send({ t: 'hit', seq, ...HIT, serve: 1 });
+    over = (await a.next('point', 3000)).over;
+  }
+  await a.drop();
+  await b.next('left', 150);
+  assert.ok(!game.lobby.rooms.has(code));
+  await b.close();
+});
+
+test('reactions are relayed, checked and rate limited', async () => {
+  const { players: [a, b] } = await match();
+  a.send({ t: 'emote', id: 2 });
+  assert.deepEqual(await b.next('emote'), { t: 'emote', id: 2 });
+  a.send({ t: 'emote', id: 1 }); // too soon after the last one
+  b.send({ t: 'emote', id: 99 });
+  b.send({ t: 'emote', id: '1' });
+  b.send({ t: 'emote', id: 1.5 });
+  b.send({ t: 'emote' });
+  assert.ok(await b.none('emote', 80));
+  assert.ok(await a.none('emote', 10));
+  b.send({ t: 'emote', id: 0 });
+  assert.deepEqual(await a.next('emote'), { t: 'emote', id: 0 });
+  const alone = await client();
+  alone.send({ t: 'emote', id: 0 }); // not in a match: ignored
+  alone.send({ t: 'ping', c: 1, rtt: 0 });
+  await alone.next('pong');
+  await Promise.all([a.close(), b.close(), alone.close()]);
 });
 
 test('ping echoes the client clock and reports the opponent latency', async () => {
@@ -258,6 +442,28 @@ test('ping echoes the client clock and reports the opponent latency', async () =
   a.send({ t: 'ping', c: 42, rtt: 30 });
   assert.deepEqual(await a.next('pong'), { t: 'pong', c: 42, peer: 80 });
   await Promise.all([a.close(), b.close()]);
+});
+
+test('a full server turns new connections away and shuts down cleanly', async () => {
+  const small = createGameServer({ maxClients: 2, timing: TIMING });
+  const smallPort = await small.listen(0, '127.0.0.1');
+  const open = () =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${smallPort}/ws`);
+      ws.once('open', () => resolve(ws));
+    });
+  const [one, two] = [await open(), await open()];
+  const three = await open();
+  assert.equal(await new Promise((resolve) => three.once('close', resolve)), 1013);
+  // The two that got in can still play.
+  const got = new Promise((resolve) => two.once('message', (d) => resolve(JSON.parse(d.toString()))));
+  one.send(JSON.stringify({ t: 'quick', name: 'A' }));
+  two.send(JSON.stringify({ t: 'quick', name: 'B' }));
+  assert.equal((await got).t, 'start');
+  const cut = new Promise((resolve) => one.once('close', resolve));
+  await small.close();
+  assert.equal(small.lobby.rooms.size, 0);
+  await cut; // players are disconnected rather than left hanging
 });
 
 test('garbage input does not break the server', async () => {

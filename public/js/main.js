@@ -6,10 +6,12 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { Game } from './game.js';
 import { LocalLink } from './local.js';
-import { NetLink } from './net.js';
+import { NetLink, savedSession } from './net.js';
+import { EMOTES } from '../shared/constants.js';
 
 const $ = (id) => document.getElementById(id);
 const NAME_KEY = 'tt.name';
+const REACT_GAP_MS = 800;
 
 const scene = new Scene3D($('game'));
 const input = new Input($('game'));
@@ -21,6 +23,9 @@ let bannerTimer = 0;
 let toastTimer = 0;
 let overTimer = 0;
 let leaveTimer = 0;
+let holdTimer = 0;
+let lastReact = 0;
+const sayTimers = { me: 0, opp: 0 };
 
 // ---------- small UI helpers ----------
 
@@ -30,9 +35,15 @@ function show(screen) {
   $('wait').hidden = screen !== 'wait';
   $('over').hidden = screen !== 'over';
   $('hud').hidden = screen !== 'game' && screen !== 'over';
+  if (screen !== 'game' && screen !== 'over') {
+    closeReactions();
+    $('say-me').classList.remove('show');
+    $('say-opp').classList.remove('show');
+  }
   if (screen !== 'game') {
     $('banner').classList.remove('show');
     $('hint').classList.remove('show');
+    $('rally').classList.remove('show');
   } else {
     // A focused button would swallow the Space key that serves.
     document.activeElement?.blur();
@@ -57,6 +68,10 @@ function playerName() {
   return name;
 }
 
+function clock(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 function setPoints(el, value) {
   const text = String(value);
   if (el.textContent === text) return;
@@ -79,13 +94,23 @@ const ui = {
     document.querySelector('#scoreboard .opp').classList.toggle('serving', server === 1 - me);
   },
 
-  banner(title, sub, kind) {
+  /** sticky: stays up until the next banner replaces it. */
+  banner(title, sub, kind, sticky = false) {
     const el = $('banner');
     el.querySelector('.title').textContent = title;
     el.querySelector('.sub').textContent = sub;
     el.className = `show ${kind}`;
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => el.classList.remove('show'), kind === 'info' ? 2200 : 1700);
+    if (!sticky) {
+      bannerTimer = setTimeout(() => el.classList.remove('show'), kind === 'info' ? 2200 : 1700);
+    }
+  },
+
+  /** Hits in the current point; shown once a rally gets going. */
+  rally(count) {
+    const el = $('rally');
+    if (count >= 4) el.textContent = `Rally ${count}`;
+    el.classList.toggle('show', count >= 4);
   },
 
   hint(text) {
@@ -94,7 +119,7 @@ const ui = {
     el.classList.toggle('show', !!text);
   },
 
-  gameOver(won, score, me, names) {
+  gameOver(won, score, me, names, stats) {
     const current = link;
     clearTimeout(overTimer);
     overTimer = setTimeout(() => {
@@ -103,7 +128,12 @@ const ui = {
       title.textContent = won ? 'You win!' : `${names[1 - me]} wins`;
       title.className = won ? 'won' : 'lost';
       $('over-score').textContent = `${score[me]} – ${score[1 - me]}`;
+      const facts = [];
+      if (stats.longest >= 2) facts.push(`Longest rally ${stats.longest} shots`);
+      facts.push(`Match time ${clock(stats.seconds)}`);
+      $('over-stats').textContent = facts.join(' · ');
       $('over-note').textContent = '';
+      $('over-react').hidden = !online;
       const again = $('btn-rematch');
       again.disabled = false;
       again.textContent = 'Rematch';
@@ -114,15 +144,111 @@ const ui = {
 
 const game = new Game({ scene, input, sound, ui });
 
+// ---- waiting for a dropped opponent ----
+
+function holdFor(name, grace) {
+  const until = Date.now() + grace;
+  const tick = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    const sub = left > 0 ? `Waiting ${left} s for them to come back` : 'Ending the match…';
+    ui.banner(`${name} lost connection`, sub, 'info', true);
+  };
+  clearInterval(holdTimer);
+  tick();
+  holdTimer = setInterval(tick, 500);
+}
+
+function endHold() {
+  clearInterval(holdTimer);
+  holdTimer = 0;
+}
+
+// ---- quick reactions ----
+
+function closeReactions() {
+  $('reactions').hidden = true;
+  $('btn-react').setAttribute('aria-expanded', 'false');
+}
+
+function say(who, id) {
+  const text = EMOTES[id];
+  if (!text) return;
+  // Whose it is shows in where the bubble sits and its colour, not in a name.
+  const el = $(`say-${who}`);
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(sayTimers[who]);
+  sayTimers[who] = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+function react(id) {
+  closeReactions();
+  if (!online || !link || !EMOTES[id]) return;
+  const now = performance.now();
+  if (now - lastReact < REACT_GAP_MS) return;
+  lastReact = now;
+  link.sendEmote(id);
+  say('me', id);
+}
+
+EMOTES.forEach((text, id) => {
+  for (const host of [$('reactions'), $('over-react')]) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.dataset.emote = id;
+    chip.append(text);
+    if (host.id === 'reactions') {
+      const key = document.createElement('kbd');
+      key.textContent = id + 1;
+      chip.append(key);
+    }
+    chip.addEventListener('click', () => {
+      react(id);
+      chip.blur();
+    });
+    host.append(chip);
+  }
+});
+
 // ---------- sessions ----------
 
 function wire(l) {
   l.handlers = {
     start(msg) {
       clearTimeout(overTimer);
+      endHold();
+      $('btn-react').hidden = !online;
       show('game');
       game.begin(l, msg);
     },
+    // Back in my seat after my own connection dropped, or after a page reload.
+    resumed(msg) {
+      clearTimeout(overTimer);
+      endHold();
+      $('btn-react').hidden = false;
+      show('game');
+      game.begin(l, msg, true);
+    },
+    away(msg) {
+      game.interrupt();
+      holdFor(game.oppName, msg.grace);
+    },
+    back() {
+      endHold();
+      game.interrupt();
+      ui.banner('Back in play', 'Replaying the point', 'info');
+    },
+    reconnecting() {
+      endHold();
+      game.interrupt();
+      if (document.body.dataset.screen === 'game') {
+        ui.banner('Reconnecting…', 'Your connection dropped', 'info', true);
+      }
+      $('ping').textContent = '';
+      $('ping').className = 'bad';
+    },
+    emote: (msg) => say('opp', msg.id),
     serve: (msg) => game.onServe(msg),
     hit: (msg) => game.onHit(msg),
     pad: (msg) => game.onPad(msg),
@@ -152,9 +278,10 @@ function wire(l) {
       endSession();
       toast(`${name} left the match.`);
     },
-    closed() {
+    closed(msg) {
       endSession();
-      toast('Connection to the server was lost.');
+      if (msg.reason === 'ended') toast('The match ended while you were away.');
+      else if (msg.reason !== 'stale') toast('Connection to the server was lost.');
     },
     ping(msg) {
       const el = $('ping');
@@ -167,14 +294,17 @@ function wire(l) {
 
 function endSession() {
   clearTimeout(overTimer);
+  endHold();
   link?.leave();
   link = null;
   game.stop();
   $('ping').hidden = true;
+  $('btn-react').hidden = true;
   show('menu');
 }
 
-async function goOnline(action) {
+/** quiet: say nothing if the server cannot be reached. */
+async function goOnline(action, quiet = false) {
   if (link) return;
   menuError('');
   const l = new NetLink();
@@ -185,12 +315,13 @@ async function goOnline(action) {
     await l.connect();
   } catch (err) {
     if (link === l) link = null;
-    menuError(err.message);
+    if (!quiet) menuError(err.message);
     return;
   }
   if (link !== l) return; // cancelled meanwhile
   $('ping').hidden = false;
   $('ping').textContent = '';
+  $('ping').className = '';
   action(l);
 }
 
@@ -282,6 +413,26 @@ $('btn-mute').addEventListener('click', () => {
 });
 showMute();
 
+$('btn-react').addEventListener('click', () => {
+  const open = $('reactions').hidden;
+  $('reactions').hidden = !open;
+  $('btn-react').setAttribute('aria-expanded', String(open));
+  $('btn-react').blur();
+});
+
+// 1-4 send a reaction without taking the pointer off the table.
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') {
+    closeReactions();
+    return;
+  }
+  if (document.activeElement?.tagName === 'INPUT') return;
+  const id = Number(e.key) - 1;
+  const screen = document.body.dataset.screen;
+  if (Number.isInteger(id) && EMOTES[id] && (screen === 'game' || screen === 'over')) react(id);
+});
+
 // ---------- start-up ----------
 
 $('name').value = localStorage.getItem(NAME_KEY) ?? '';
@@ -289,11 +440,15 @@ show('menu');
 
 // An invite link drops you straight into the room.
 const invited = new URLSearchParams(window.location.search).get('room');
+const saved = savedSession();
 if (invited) {
   const code = invited.trim().toUpperCase().slice(0, 4);
   $('code').value = code;
   window.history.replaceState(null, '', window.location.pathname);
   goOnline((l) => l.join(playerName(), code));
+} else if (saved) {
+  // The page was reloaded in the middle of a match: take the seat back.
+  goOnline((l) => l.resume(saved), true);
 }
 
 window.addEventListener('resize', () => scene.resize());

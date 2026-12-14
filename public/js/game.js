@@ -79,6 +79,10 @@ export class Game {
     this.swingOpp = 0;
     this.padOpacity = 0.8;
 
+    this.rally = 0; // hits in the current point, the serve included
+    this.longest = 0; // longest rally of the match
+    this.startedAt = 0;
+
     this.last = performance.now();
     this.lastPadSent = 0;
     this.sentPad = { x: NaN, y: NaN };
@@ -92,7 +96,13 @@ export class Game {
 
   // ---- match events (from the link) ----
 
-  begin(link, msg) {
+  /** A match starts, or (resumed) carries on after this player reconnected. */
+  begin(link, msg, resumed = false) {
+    // A reloaded page has lost the match's statistics along with everything else.
+    if (!resumed || this.mode === 'idle') {
+      this.longest = 0;
+      this.startedAt = performance.now();
+    }
     this.link = link;
     this.me = msg.you;
     this.names = msg.names;
@@ -102,10 +112,14 @@ export class Game {
     this.mode = 'ready';
     this.live = false;
     this.judge = null;
+    this.timeScale = 1;
+    this.rally = 0;
     this.opp.tx = 0;
     this.opp.ty = 0.25;
     this.ui.score(this.score, this.server, this.me, this.names);
-    this.ui.banner('Get ready', `First to ${this.points}`, 'info');
+    this.ui.rally(0);
+    if (resumed) this.ui.banner('Back in play', 'Replaying the point', 'info');
+    else this.ui.banner('Get ready', `First to ${this.points}`, 'info');
     this.ui.hint('');
   }
 
@@ -114,6 +128,24 @@ export class Game {
     this.mode = 'idle';
     this.live = false;
     this.judge = null;
+    this.rally = 0;
+    this.ui.rally(0);
+    this.ui.hint('');
+  }
+
+  /**
+   * The match is on hold because a connection dropped. The point in progress
+   * is abandoned; the server has it served again when both players are back.
+   */
+  interrupt() {
+    if (this.mode === 'idle' || this.mode === 'over') return;
+    this.mode = 'pause';
+    this.live = false;
+    this.judge = null;
+    this.reported = true;
+    this.timeScale = 1;
+    this.rally = 0;
+    this.ui.rally(0);
     this.ui.hint('');
   }
 
@@ -124,8 +156,10 @@ export class Game {
     this.serveSince = performance.now();
     this.live = false;
     this.judge = null;
+    this.rally = 0;
     this.off.x = this.off.y = this.off.z = 0;
     this.scene.cutTrail();
+    this.ui.rally(0);
     this.ui.score(this.score, this.server, this.me, this.names);
     this.ui.hint(this.server === this.me ? 'Click or tap to serve' : `${this.oppName} is serving`);
   }
@@ -158,6 +192,7 @@ export class Game {
     this.mode = 'rally';
     this.live = true;
     this.acc = 0;
+    this.countHit();
     this.swingOpp = 1;
     this.sound.paddle(0.4);
     this.scene.hitFlash(m.x, m.y, m.z, 0.4);
@@ -177,6 +212,8 @@ export class Game {
     this.judge = null;
     this.reported = true;
     this.timeScale = 1;
+    this.rally = 0;
+    this.ui.rally(0);
     this.ui.score(this.score, msg.over ? -1 : this.server, this.me, this.names);
     this.ui.hint('');
 
@@ -190,7 +227,10 @@ export class Game {
     if (msg.over) {
       if (won) this.sound.gameWon();
       else this.sound.gameLost();
-      this.ui.gameOver(won, this.score, this.me, this.names);
+      this.ui.gameOver(won, this.score, this.me, this.names, {
+        longest: this.longest,
+        seconds: Math.round((performance.now() - this.startedAt) / 1000),
+      });
     } else if (won) {
       this.sound.pointWon();
     } else {
@@ -229,6 +269,7 @@ export class Game {
     this.mode = 'rally';
     this.live = true;
     this.acc = 0;
+    this.countHit();
     this.off.x = this.off.y = this.off.z = 0;
     this.link.sendHit({
       seq: this.shot,
@@ -244,6 +285,13 @@ export class Game {
     this.sound.paddle(v.clean ? v.power : v.power * 0.5);
     this.scene.hitFlash(b.x, b.y, b.z, v.power);
     this.ui.hint('');
+  }
+
+  // Shot numbers run on from the serve, so they give the length of the rally.
+  countHit() {
+    this.rally = Math.max(1, this.shot - this.serveSeq + 1);
+    this.longest = Math.max(this.longest, this.rally);
+    this.ui.rally(this.rally);
   }
 
   // ---- per frame ----

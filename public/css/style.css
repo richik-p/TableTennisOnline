@@ -161,6 +161,7 @@ body[data-screen="game"] #game { cursor: none; }
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--ink-soft);
   padding: 4px 9px;
   border-radius: 999px;
@@ -169,6 +170,110 @@ body[data-screen="game"] #game { cursor: none; }
 }
 #ping.slow { color: #ffd27a; }
 #ping.bad { color: var(--bad); }
+
+#rally {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 52px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-4px);
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: #ffd9a0;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+  z-index: 2;
+}
+#rally.show { opacity: 1; transform: translateX(-50%); }
+
+/* Quick reactions: the picker under the HUD, and the two speech bubbles. */
+#reactions {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 48px);
+  right: max(10px, env(safe-area-inset-right));
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  z-index: 4;
+}
+.chip {
+  height: 36px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chip:hover { background: rgba(255, 255, 255, 0.18); }
+.chip:focus-visible { outline: 2px solid #ffd9a0; outline-offset: 2px; }
+.chip kbd {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ink-faint);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 5px;
+}
+@media (hover: none) { .chip kbd { display: none; } }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 2px 0 4px; }
+.chips .chip { height: 34px; font-size: 13.5px; }
+
+.say {
+  position: fixed;
+  max-width: 46vw;
+  padding: 7px 13px;
+  border-radius: 14px;
+  color: #24122e;
+  font-size: 15px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.18s, transform 0.18s cubic-bezier(0.2, 1.4, 0.4, 1);
+  z-index: 6;
+}
+.say.show { opacity: 1; transform: none; }
+#say-opp {
+  top: 27%;
+  right: max(14px, env(safe-area-inset-right));
+  background: #d9ecff;
+  border-top-right-radius: 4px;
+  transform-origin: right top;
+}
+#say-me {
+  bottom: 24%;
+  left: max(14px, env(safe-area-inset-left));
+  background: #ffe3dc;
+  border-bottom-left-radius: 4px;
+  transform-origin: left bottom;
+}
 
 #banner {
   position: fixed;
@@ -367,7 +472,7 @@ input::placeholder { color: var(--ink-faint); }
   line-height: 1.1;
   margin-bottom: 4px;
 }
-#over-note:empty { display: none; }
+#over-note:empty, #over-stats:empty { display: none; }
 
 #toast {
   position: fixed;
@@ -389,11 +494,24 @@ input::placeholder { color: var(--ink-faint); }
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+@media (max-width: 760px) {
+  /* No room to keep the scoreboard dead centre: let it take what is left. */
+  #hud { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  #hud .hud-right { gap: 6px; }
+  #scoreboard { justify-self: center; min-width: 0; }
+  #scoreboard .name { min-width: 0; flex-shrink: 1; }
+  /* The ping shrinks to a signal dot. */
+  #ping { width: 10px; height: 10px; padding: 0; border: 0; font-size: 0; background: var(--good); }
+  #ping.slow { background: #ffd27a; }
+  #ping.bad { background: var(--bad); }
+}
 @media (max-width: 520px) {
   #scoreboard { gap: 7px; padding: 6px 11px; }
   #scoreboard .pts { font-size: 22px; }
   #scoreboard .name { font-size: 12.5px; max-width: 19vw; }
-  .icon-btn { height: 36px; min-width: 36px; }
+  .icon-btn { height: 36px; min-width: 36px; padding: 0 7px; }
+  #rally { top: calc(max(10px, env(safe-area-inset-top)) + 46px); }
+  #reactions { top: calc(max(10px, env(safe-area-inset-top)) + 44px); }
   .card { padding: 20px 18px 16px; }
   h1 { font-size: 30px; }
 }

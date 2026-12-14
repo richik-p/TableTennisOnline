@@ -119,8 +119,9 @@ function serveStatic(req, res) {
  *   timing: overrides for shared TIMING, in milliseconds
  *   lag:    artificial delay in ms added to every message in each direction,
  *           for trying the game under bad network conditions
+ *   maxClients: connections accepted at once; further ones are turned away
  */
-export function createGameServer({ points, timing, lag = 0 } = {}) {
+export function createGameServer({ points, timing, lag = 0, maxClients = 1000 } = {}) {
   // Equal timeouts fire in the order they were set, so message order is kept.
   const delayed = (fn) => (lag > 0 ? setTimeout(fn, lag) : fn());
   const lobby = new Lobby({ points, timing });
@@ -134,12 +135,20 @@ export function createGameServer({ points, timing, lag = 0 } = {}) {
 
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
   wss.on('connection', (ws) => {
+    ws.on('error', () => {});
+    if (wss.clients.size > maxClients) {
+      ws.close(1013, 'Server is full');
+      return;
+    }
     ws.isAlive = true;
-    const player = lobby.connect((msg) => {
-      delayed(() => {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
-      });
-    });
+    const player = lobby.connect(
+      (msg) => {
+        delayed(() => {
+          if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+        });
+      },
+      () => ws.close(4001, 'Replaced by a newer connection'),
+    );
 
     // Simple flood guard: a client legitimately sends ~35 messages a second.
     let windowStart = Date.now();
@@ -174,7 +183,6 @@ export function createGameServer({ points, timing, lag = 0 } = {}) {
       });
     });
     ws.on('close', () => lobby.disconnect(player));
-    ws.on('error', () => {});
   });
 
   // Drop connections that stopped answering pings.
@@ -201,6 +209,7 @@ export function createGameServer({ points, timing, lag = 0 } = {}) {
     },
     close() {
       clearInterval(heartbeat);
+      lobby.shutdown();
       for (const ws of wss.clients) ws.terminate();
       return new Promise((resolve) => {
         wss.close(() => {
@@ -215,7 +224,20 @@ export function createGameServer({ points, timing, lag = 0 } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const points = Number(process.env.POINTS) > 0 ? Number(process.env.POINTS) : undefined;
   const lag = Math.max(0, Number(process.env.LAG_MS) || 0);
-  const game = createGameServer({ points, lag });
+  const maxClients = Number(process.env.MAX_CLIENTS) > 0 ? Number(process.env.MAX_CLIENTS) : undefined;
+  const game = createGameServer({ points, lag, maxClients });
   const port = await game.listen(Number(process.env.PORT) || 3000, process.env.HOST || '0.0.0.0');
   console.log(`Table Tennis Online running at http://localhost:${port}`);
+
+  // Hosts stop a container with SIGTERM: close up and exit rather than be killed.
+  let stopping = false;
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      console.log(`${signal} received, shutting down`);
+      setTimeout(() => process.exit(0), 3000).unref();
+      game.close().then(() => process.exit(0));
+    });
+  }
 }

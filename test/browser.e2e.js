@@ -1,5 +1,6 @@
 // End-to-end check in real browsers: two pages join one room and play each
-// other with real mouse input, first on a clean connection, then with lag.
+// other with real mouse input: on a clean connection, with lag, and through
+// a dropped connection and a page reload.
 //
 //   npm run test:browser
 //
@@ -68,8 +69,10 @@ async function installProbe() {
   };
 }
 
-// Play one page with the mouse until its game is over.
-async function drive(page, { vx = 0, vy = 0, missEvery = 0 }, deadline) {
+const gameOver = (st) => st.mode === 'over';
+
+// Play one page with the mouse until `done` says so (by default, game over).
+async function drive(page, { vx = 0, vy = 0, missEvery = 0 }, deadline, done = gameOver) {
   let lastShot = -1;
   let incoming = 0;
   let skip = false;
@@ -77,7 +80,7 @@ async function drive(page, { vx = 0, vy = 0, missEvery = 0 }, deadline) {
   for (;;) {
     assert.ok(Date.now() < deadline, 'game did not finish in time');
     const st = await page.evaluate(([a, b]) => window.__probe(a, b), [vx, vy]);
-    if (st.mode === 'over') return st;
+    if (done(st)) return st;
     if (st.target) {
       if (st.shot !== lastShot) {
         lastShot = st.shot;
@@ -160,7 +163,8 @@ async function cleanRun(browser, shots) {
     assert.equal(stats[0].hitsSent, stats[1].hitsSeen);
     assert.equal(stats[1].hitsSent, stats[0].hitsSeen);
     assert.ok(stats[0].hitsSent + stats[1].hitsSent >= 6, 'there were real rallies');
-    assert.ok(stats[0].oppMoved > 20 && stats[1].oppMoved > 20, 'paddle positions were relayed');
+    // How many depends on how long the rallies ran; a short 3-0 game gives about twenty.
+    assert.ok(stats[0].oppMoved >= 8 && stats[1].oppMoved >= 8, `paddle positions were relayed (${stats[0].oppMoved}, ${stats[1].oppMoved})`);
     assert.deepEqual(stats[0].points, stats[1].points);
     console.log(`  hits: Ann ${stats[0].hitsSent}, Bob ${stats[1].hitsSent}; points ended by: ${stats[0].points.join(', ')}`);
 
@@ -227,6 +231,80 @@ async function laggyRun(browser, shots) {
   }
 }
 
+// A match survives a dropped connection and a page reload; reactions arrive.
+async function reconnectRun(browser, shots) {
+  const game = createGameServer({ points: 3, timing: { START_DELAY: 900, POINT_PAUSE: 700, RESUME_DELAY: 700 } });
+  const port = await game.listen(0, '127.0.0.1');
+  let pair;
+  try {
+    pair = await openPair(browser, `http://127.0.0.1:${port}/`);
+    const { a, b, errors } = pair;
+    const room = [...game.lobby.rooms.values()][0];
+    const shown = (id) => `document.getElementById('${id}').classList.contains('show')`;
+    const banner = (page) => page.textContent('#banner .title');
+
+    // Reactions: from the picker and from the keyboard.
+    await a.click('#btn-react');
+    await a.click('#reactions [data-emote="0"]');
+    await b.waitForFunction(shown('say-opp'));
+    assert.equal(await b.textContent('#say-opp'), 'Nice shot!');
+    assert.equal(await a.textContent('#say-me'), 'Nice shot!');
+    assert.ok(await a.isHidden('#reactions'), 'the picker closes after sending');
+    await b.keyboard.press('2');
+    await a.waitForFunction(() => /Oops/.test(document.getElementById('say-opp').textContent));
+    if (shots) await a.screenshot({ path: path.join(SHOTS, 'reaction.png') });
+
+    // Play the first point.
+    const onePoint = (st) => st.score[0] + st.score[1] >= 1;
+    const [before] = await Promise.all([
+      drive(a, { vx: 0.6, vy: 1.4 }, Date.now() + 60000, onePoint),
+      drive(b, { vx: -0.5, vy: 1.0, missEvery: 2 }, Date.now() + 60000, onePoint),
+    ]);
+
+    // Ann's connection drops. Bob is told and waits; Ann gets her seat back.
+    await Promise.all([
+      b.waitForFunction(() => /Ann lost connection/.test(document.querySelector('#banner .title').textContent)),
+      a.evaluate(() => window.__tt.link.ws.close()),
+    ]);
+    await a.waitForFunction(() => /Back in play/.test(document.querySelector('#banner .title').textContent));
+    await b.waitForFunction(() => /Back in play/.test(document.querySelector('#banner .title').textContent));
+    assert.deepEqual(room.drops, [1, 0]);
+    assert.equal(await banner(b), 'Back in play');
+    console.log('  dropped connection: seat taken back, point replayed');
+
+    // Ann reloads the page mid-match and lands back in the same game.
+    await a.reload();
+    await a.waitForSelector('body[data-screen="game"]');
+    await a.evaluate(installProbe);
+    await a.mouse.move(VIEW.width / 2, VIEW.height * 0.7);
+    assert.equal(await a.textContent('#name-opp'), 'Bob');
+    assert.deepEqual([await a.textContent('#pts-me'), await a.textContent('#pts-opp')], before.score.map(String));
+    assert.deepEqual(room.drops, [2, 0]);
+    assert.ok(game.lobby.rooms.has(room.code));
+    console.log(`  page reload at ${before.score.join('-')}: back in the same match`);
+
+    // The match then plays out normally.
+    const score = await playGame(a, b, 150000);
+    console.log(`  game finished ${score.join('-')} (Ann-Bob)`);
+    for (const page of [a, b]) await page.waitForSelector('#over:not([hidden])');
+    assert.match(await b.textContent('#over-stats'), /Longest rally \d+ shots · Match time \d+:\d\d/);
+    assert.match(await a.textContent('#over-stats'), /Match time \d+:\d\d/);
+    await b.click('#over-react [data-emote="3"]');
+    await a.waitForFunction(() => /Good game/.test(document.getElementById('say-opp').textContent));
+    if (shots) await a.screenshot({ path: path.join(SHOTS, 'over-stats.png') });
+
+    // A finished game does not hold seats: closing the tab ends the room at once.
+    await a.close();
+    await b.waitForSelector('body[data-screen="menu"]');
+    assert.match(await b.textContent('#toast'), /Ann left/);
+    assert.equal(game.lobby.rooms.size, 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await pair?.close();
+    await game.close();
+  }
+}
+
 const shots = process.argv.includes('--shots');
 if (shots) fs.mkdirSync(SHOTS, { recursive: true });
 const browser = await chromium.launch();
@@ -234,6 +312,7 @@ try {
   console.log('browser test: two players, one room');
   await cleanRun(browser, shots);
   await laggyRun(browser, shots);
+  await reconnectRun(browser, shots);
   console.log('browser test passed');
 } finally {
   await browser.close();

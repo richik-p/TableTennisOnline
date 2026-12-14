@@ -33,6 +33,9 @@
     </div>
     <div class="hud-right">
       <span id="ping" hidden></span>
+      <button id="btn-react" class="icon-btn" type="button" aria-label="Send a reaction" aria-expanded="false" aria-controls="reactions" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 011.5 1.5v8.5a1.5 1.5 0 01-1.5 1.5h-6.5L8 20v-3.5H5A1.5 1.5 0 013.5 15V6.5A1.5 1.5 0 015 5z"/></svg>
+      </button>
       <button id="btn-mute" class="icon-btn" type="button" aria-label="Sound on" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>
@@ -42,6 +45,11 @@
       </button>
     </div>
   </header>
+
+  <div id="rally" aria-hidden="true"></div>
+  <div id="reactions" role="group" aria-label="Reactions" hidden></div>
+  <div id="say-me" class="say" aria-hidden="true"></div>
+  <div id="say-opp" class="say" role="status"></div>
 
   <div id="banner" aria-live="polite">
     <div class="title"></div>
@@ -100,7 +108,9 @@
     <div class="card center">
       <h2 id="over-title"></h2>
       <div id="over-score"></div>
+      <p id="over-stats" class="muted"></p>
       <p id="over-note" class="muted"></p>
+      <div id="over-react" class="chips" role="group" aria-label="Reactions" hidden></div>
       <button id="btn-rematch" class="btn primary" type="button">Rematch</button>
       <button id="btn-menu" class="btn ghost" type="button">Back to menu</button>
     </div>
