@@ -301,7 +301,7 @@ export class Scene3D {
     const t = clamp((cam.aspect - 0.62) / (1.35 - 0.62), 0, 1); // 0 portrait, 1 landscape
     cam.fov = lerp(58, 40, t);
     const target = new THREE.Vector3(0, 0, lerp(0.05, -0.12, t));
-    const offset = new THREE.Vector3(0, lerp(2.5, 0.98, t), lerp(2.9, 3.2, t));
+    const offset = new THREE.Vector3(0, lerp(2.85, 0.98, t), lerp(2.6, 3.2, t));
     const roam = lerp(0.86, 1.02, t); // how far sideways the paddle must stay visible
     const topLimit = 0.8; // leave room for the scoreboard
     const must = [
