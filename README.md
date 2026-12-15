@@ -19,9 +19,19 @@ npm install
 npm start
 ```
 
-Open <http://localhost:3000>. To try online play on one machine, open the page
-in two windows: choose **Play a friend** in one and open the invite link in the
-other.
+Open <http://localhost:3000>.
+
+## Play with someone
+
+- **On one computer:** open the page in two windows. Choose **Play a friend**
+  in one and open the invite link in the other.
+- **On the same Wi-Fi or network:** `npm start` prints the address other
+  devices can use, for example `http://192.168.1.20:3000`. Choose **Play a
+  friend** and send the invite link: when you have the page open on
+  `localhost`, the link is written with that network address so it works on
+  the other device. Your firewall has to allow the port.
+- **Over the internet:** the server has to run somewhere both of you can
+  reach. See [Put it online](#put-it-online).
 
 Settings (environment variables):
 
@@ -58,21 +68,26 @@ Online extras:
   for 15 seconds; your opponent sees a countdown. Pressing Leave ends the match
   straight away.
 
-## Playing over the internet
+## Put it online
 
-The game is one Node process that serves the page and runs matches over a
-WebSocket on the same port, so it needs a host that runs Node and allows
-WebSockets (a static-file host is not enough).
+There are two parts: the **page** (plain files) and the **match server** (the
+Node process that pairs players and keeps score over a WebSocket). Playing the
+computer needs only the page. Playing another person needs the match server.
 
-- Install command: `npm install`
+### Option A: one host for everything
+
+Any host that runs Node and allows WebSockets can serve both from one
+process.
+
+- Build command: `npm ci --omit=dev`
 - Start command: `npm start`
-- The server reads the port from `PORT` and answers `GET /healthz` with `ok`
-  for health checks.
-- Put it behind HTTPS and the client switches to `wss://` by itself.
-- On `SIGTERM` it closes its connections and exits, so deploys and restarts
-  are clean.
+- Health check: `GET /healthz` answers `ok`
+- The server reads its port from `PORT`. Behind HTTPS the page switches to
+  `wss://` by itself. On `SIGTERM` it closes its connections and exits.
 
-Or as a container, with the `Dockerfile` in this repository:
+`render.yaml` describes exactly that for [Render](https://render.com) (New →
+Blueprint → pick this repository). It has not been tried on a Render account
+yet. Or use the `Dockerfile`:
 
 ```bash
 docker build -t table-tennis-online .
@@ -85,15 +100,48 @@ docker run --rm -p 3000:3000 table-tennis-online
 All match state is held in memory in that one process, so run a single
 instance; restarting it ends the games in progress.
 
+### Option B: the page on GitHub Pages
+
+GitHub Pages serves files only, so it can host the page but not the match
+server. The **Pages** workflow in this repository builds and publishes the
+page on every push to `main`.
+
+1. Make `main` the default branch (Settings → General → Default branch).
+   GitHub only lets the default branch publish to Pages.
+2. Settings → Pages → Source: **GitHub Actions**.
+3. Run the **Pages** workflow (Actions → Pages → Run workflow), or push to
+   `main`. The game is then at `https://<your-user>.github.io/<repository>/`.
+
+Published like that, the page offers the computer opponent only. To add
+online play:
+
+4. Host the match server as in option A and note its address, for example
+   `https://table-tennis-online.onrender.com`.
+5. Settings → Secrets and variables → Actions → Variables → new variable
+   `GAME_SERVER_URL` with that address. Run the **Pages** workflow again.
+
+The published page now connects to that server for quick matches and invite
+links. Free hosts put an idle server to sleep; the page shows "Waking the game
+server" and keeps trying for up to 75 seconds instead of failing.
+
+To build the same copy by hand (into `dist/`):
+
+```bash
+GAME_SERVER_URL=https://your-server.example npm run build:static
+```
+
+Leave `GAME_SERVER_URL` out for a practice-only copy.
+
 ## Tests
 
 ```bash
 npm test
 ```
 
-Runs the unit tests (physics, shot solving, scoring) and the protocol tests
+Runs the unit tests (physics, shot solving, scoring), the protocol tests
 (socket clients playing through the real server, including every reconnect
-case). GitHub Actions runs the same command on every push.
+case) and a check of the copy built for GitHub Pages. GitHub Actions runs the
+same command on every push.
 
 ```bash
 npm run test:browser
@@ -101,8 +149,22 @@ npm run test:browser
 
 Opens two headless Chromium pages, joins them to one room and has them play
 each other with real mouse input: on a clean connection, with 110 ms of added
-lag each way, and through a dropped connection and a page reload. Needs
-[Playwright](https://playwright.dev) with Chromium available to Node.
+lag each way, and through a dropped connection and a page reload. It then
+checks the invite link a host on `localhost` hands out, and the GitHub Pages
+copy: practice only, connected to a match server on another address, and
+waiting for a sleeping server. Needs [Playwright](https://playwright.dev) with
+Chromium available to Node.
+
+```bash
+npm run test:soak
+```
+
+A stress test: 300 simulated players (set `SOAK_PAIRS` and `SOAK_SECONDS` to
+change it) play quick matches against the real server for 20 seconds while
+some of them drop and reconnect, come back too late, open a second
+connection, walk out, or send junk. It fails if any player sees something
+inconsistent, the server logs an error, games stop finishing, rooms are left
+behind, or memory grows.
 
 ## Layout
 
@@ -110,9 +172,10 @@ lag each way, and through a dropped connection and a page reload. Needs
 server/   HTTP static files, WebSocket lobby and match state
 shared/   physics, shot solving, rules: used by both browser and tests
 public/   the page: three.js scene, rally loop, menus, sound
-test/     unit, protocol and browser tests
+scripts/  builds the copy for plain file hosts such as GitHub Pages
+test/     unit, protocol, browser and stress tests
 ```
 
-No build step. The only dependencies are [`ws`](https://github.com/websockets/ws)
+No build step when the Node server hosts the page. The only dependencies are [`ws`](https://github.com/websockets/ws)
 on the server and [`three`](https://threejs.org) for rendering, which the
 server hands to the browser straight from `node_modules`.

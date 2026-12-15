@@ -6,3 +6,6 @@ test
 *.log
 Dockerfile
 .dockerignore
+dist
+scripts
+render.yaml

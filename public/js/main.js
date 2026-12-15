@@ -6,12 +6,15 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { Game } from './game.js';
 import { LocalLink } from './local.js';
-import { NetLink, savedSession } from './net.js';
+import { NetLink, savedSession, wakeServer, HAS_SERVER, REMOTE_SERVER } from './net.js';
 import { EMOTES } from '../shared/constants.js';
 
 const $ = (id) => document.getElementById(id);
 const NAME_KEY = 'tt.name';
 const REACT_GAP_MS = 800;
+const WAKE_LIMIT_MS = 75000; // how long to wait for a sleeping server to start
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const scene = new Scene3D($('game'));
 const input = new Input($('game'));
@@ -25,6 +28,7 @@ let overTimer = 0;
 let leaveTimer = 0;
 let holdTimer = 0;
 let lastReact = 0;
+let lanBase = null; // this computer's address on its network, when the page is open on localhost
 const sayTimers = { me: 0, opp: 0 };
 
 // ---------- small UI helpers ----------
@@ -60,6 +64,11 @@ function toast(text) {
 
 function menuError(text) {
   $('menu-error').textContent = text;
+}
+
+function menuStatus(text) {
+  $('menu-status').textContent = text;
+  document.querySelector('#menu .card').classList.toggle('busy', !!text);
 }
 
 function playerName() {
@@ -263,7 +272,9 @@ function wire(l) {
       $('wait-title').textContent = 'Waiting for your friend';
       $('wait-room').hidden = false;
       $('room-code').textContent = msg.code;
-      $('btn-copy').textContent = 'Copy invite link';
+      $('btn-copy').textContent = canShare ? 'Share invite link' : 'Copy invite link';
+      $('invite-url').textContent = inviteLink(msg.code);
+      $('invite-note').textContent = inviteNote();
       show('wait');
     },
     err(msg) {
@@ -303,7 +314,9 @@ function endSession() {
   show('menu');
 }
 
-/** quiet: say nothing if the server cannot be reached. */
+let waking = null; // the link that is waiting for a sleeping server, if any
+
+/** quiet: say nothing if the server cannot be reached, and do not wait for it. */
 async function goOnline(action, quiet = false) {
   if (link) return;
   menuError('');
@@ -311,14 +324,34 @@ async function goOnline(action, quiet = false) {
   wire(l);
   link = l;
   online = true;
-  try {
-    await l.connect();
-  } catch (err) {
-    if (link === l) link = null;
-    if (!quiet) menuError(err.message);
+  const started = Date.now();
+  for (;;) {
+    try {
+      await l.connect();
+      break;
+    } catch (err) {
+      if (link !== l) return; // the player chose the computer meanwhile
+      // A server hosted elsewhere may be asleep: keep knocking for a while.
+      if (REMOTE_SERVER && !quiet && Date.now() - started < WAKE_LIMIT_MS) {
+        menuStatus('Waking the game server. This can take up to a minute…');
+        waking = l;
+        await sleep(2500);
+        if (link !== l) return;
+        continue;
+      }
+      waking = null;
+      link = null;
+      menuStatus('');
+      if (!quiet) menuError(err.message);
+      return;
+    }
+  }
+  if (link !== l) {
+    l.leave(); // connected after all, but nobody is waiting for it any more
     return;
   }
-  if (link !== l) return; // cancelled meanwhile
+  waking = null;
+  menuStatus('');
   $('ping').hidden = false;
   $('ping').textContent = '';
   $('ping').className = '';
@@ -326,6 +359,12 @@ async function goOnline(action, quiet = false) {
 }
 
 function startPractice(level) {
+  if (link && link === waking) {
+    // Not waiting for the sleeping server after all.
+    waking = null;
+    link = null;
+    menuStatus('');
+  }
   if (link) return;
   menuError('');
   const l = new LocalLink({
@@ -339,12 +378,31 @@ function startPractice(level) {
   l.start();
 }
 
+// A link copied from a page open on "localhost" would point the friend at
+// their own computer, so use this computer's network address when we know it.
 function inviteLink(code) {
-  const url = new URL(window.location.href);
+  const url = new URL(lanBase ?? window.location.href);
   url.search = `?room=${code}`;
   url.hash = '';
   return url.toString();
 }
+
+/** Who the invite link can reach, which depends on where this page is served from. */
+function inviteNote() {
+  const host = window.location.hostname;
+  if (LOCAL_HOSTS.has(host)) {
+    return lanBase
+      ? 'This link works for anyone on the same Wi-Fi or network as this computer.'
+      : 'This link only works on this computer. To play someone else, host the game: see the README.';
+  }
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(host)) {
+    return 'This link works for anyone on the same Wi-Fi or network. The game starts as soon as they join.';
+  }
+  return 'Send them the link or the code. The game starts as soon as they join.';
+}
+
+// Phones get the share sheet; everything else copies to the clipboard.
+const canShare = !!navigator.share && window.matchMedia('(pointer: coarse)').matches;
 
 // ---------- buttons ----------
 
@@ -368,6 +426,14 @@ $('btn-menu').addEventListener('click', endSession);
 
 $('btn-copy').addEventListener('click', async () => {
   const text = inviteLink($('room-code').textContent);
+  if (canShare) {
+    try {
+      await navigator.share({ title: 'Table Tennis Online', text: 'Play me at table tennis', url: text });
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return; // they closed the share sheet
+    }
+  }
   try {
     await navigator.clipboard.writeText(text);
     $('btn-copy').textContent = 'Link copied';
@@ -438,9 +504,25 @@ window.addEventListener('keydown', (e) => {
 $('name').value = localStorage.getItem(NAME_KEY) ?? '';
 show('menu');
 
+if (!HAS_SERVER) {
+  // A copy of the game served as plain files, with no match server set up.
+  $('online-options').hidden = true;
+  $('tagline').textContent = 'First to 11. You against the computer.';
+  $('practice-label').textContent = 'choose a level';
+} else if (LOCAL_HOSTS.has(window.location.hostname) && !REMOTE_SERVER) {
+  // Ask the server for an address other devices can use (see inviteLink).
+  fetch('lan')
+    .then((res) => (res.ok ? res.json() : null))
+    .then((info) => {
+      if (typeof info?.urls?.[0] === 'string') lanBase = info.urls[0];
+    })
+    .catch(() => {});
+}
+wakeServer();
+
 // An invite link drops you straight into the room.
-const invited = new URLSearchParams(window.location.search).get('room');
-const saved = savedSession();
+const invited = HAS_SERVER ? new URLSearchParams(window.location.search).get('room') : null;
+const saved = HAS_SERVER ? savedSession() : null;
 if (invited) {
   const code = invited.trim().toUpperCase().slice(0, 4);
   $('code').value = code;

@@ -3,8 +3,10 @@
 
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import dgram from 'node:dgram';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Lobby } from './lobby.js';
@@ -36,6 +38,61 @@ const TYPES = {
 
 const gzipCache = new Map(); // file path -> { tag, body }
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// The address the OS would use to reach the outside world, which is the one
+// other devices on the network can reach us at. Connecting a UDP socket
+// sends nothing; it only makes the OS pick a route.
+function routedAddress() {
+  return new Promise((resolve) => {
+    const sock = dgram.createSocket('udp4');
+    const done = (address) => {
+      try {
+        sock.close();
+      } catch {
+        // already closed
+      }
+      resolve(address);
+    };
+    sock.once('error', () => done(null));
+    sock.connect(53, '192.0.2.1', () => {
+      let address = null;
+      try {
+        address = sock.address().address;
+      } catch {
+        // no usable route
+      }
+      done(address);
+    });
+  });
+}
+
+/** This machine's IPv4 addresses on its networks, the most likely one first. */
+export async function lanAddresses() {
+  const all = Object.values(os.networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal)
+    .map((a) => a.address);
+  const first = await routedAddress();
+  return [...new Set([first, ...all])].filter((a) => all.includes(a));
+}
+
+// Answers the page when it is open on localhost and needs an address that
+// works from other devices for its invite link. Nobody else gets an answer.
+async function serveLan(req, res) {
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+  if (!LOOPBACK.has(req.socket.remoteAddress) || !LOCAL_NAMES.has(host)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
+    return;
+  }
+  const port = req.socket.localPort;
+  const urls = (await lanAddresses()).map((address) => `http://${address}:${port}/`);
+  res
+    .writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    .end(JSON.stringify({ urls }));
+}
+
 function resolveFile(urlPath) {
   for (const mount of MOUNTS) {
     if (!urlPath.startsWith(mount.prefix)) continue;
@@ -58,7 +115,12 @@ function serveStatic(req, res) {
     return;
   }
   if (urlPath === '/healthz') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
+    // Readable from other origins, so a copy of the page hosted elsewhere can wake this server.
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' }).end('ok');
+    return;
+  }
+  if (urlPath === '/lan') {
+    serveLan(req, res).catch(() => res.writeHead(500).end());
     return;
   }
   const found = urlPath.includes('\0') ? null : resolveFile(urlPath);
@@ -226,8 +288,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const lag = Math.max(0, Number(process.env.LAG_MS) || 0);
   const maxClients = Number(process.env.MAX_CLIENTS) > 0 ? Number(process.env.MAX_CLIENTS) : undefined;
   const game = createGameServer({ points, lag, maxClients });
-  const port = await game.listen(Number(process.env.PORT) || 3000, process.env.HOST || '0.0.0.0');
+  const host = process.env.HOST || '0.0.0.0';
+  const port = await game.listen(Number(process.env.PORT) || 3000, host);
   console.log(`Table Tennis Online running at http://localhost:${port}`);
+  if (host === '0.0.0.0') {
+    const [address] = await lanAddresses();
+    if (address) console.log(`Other devices on your network: http://${address}:${port}`);
+  }
 
   // Hosts stop a container with SIGTERM: close up and exit rather than be killed.
   let stopping = false;

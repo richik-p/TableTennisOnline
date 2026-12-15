@@ -1,6 +1,7 @@
 // End-to-end check in real browsers: two pages join one room and play each
 // other with real mouse input: on a clean connection, with lag, and through
-// a dropped connection and a page reload.
+// a dropped connection and a page reload. Then the same from another device's
+// point of view, and from the copy of the game built for plain file hosts.
 //
 //   npm run test:browser
 //
@@ -9,10 +10,14 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { createGameServer } from '../server/index.js';
+import { createGameServer, lanAddresses } from '../server/index.js';
+import { buildStatic } from '../scripts/build-static.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const SHOTS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'shots');
@@ -21,8 +26,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Runs in the page: a probe the driver polls, and counters for the asserts.
 async function installProbe() {
-  const P = await import('/shared/physics.js');
-  const C = await import('/shared/constants.js');
+  // Relative to the page, so it also works for a copy served from a sub-folder.
+  const P = await import(new URL('shared/physics.js', document.baseURI).href);
+  const C = await import(new URL('shared/constants.js', document.baseURI).href);
   const g = window.__tt.game;
   const stats = { hitsSent: 0, hitsSeen: 0, snaps: [], oppMoved: 0, points: [] };
   window.__stats = stats;
@@ -102,7 +108,8 @@ async function drive(page, { vx = 0, vy = 0, missEvery = 0 }, deadline, done = g
   }
 }
 
-async function openPair(browser, base) {
+// invite: how B gets its link. By default, the room code on the page B was told about.
+async function openPair(browser, base, invite = async (code) => `${base}?room=${code}`) {
   const errors = [];
   const pages = [];
   const contexts = [];
@@ -124,7 +131,7 @@ async function openPair(browser, base) {
   const code = (await a.textContent('#room-code')).trim();
   assert.match(code, /^[A-Z]{4}$/);
   await b.addInitScript(() => localStorage.setItem('tt.name', 'Bob'));
-  await b.goto(`${base}?room=${code}`);
+  await b.goto(await invite(code, a));
   for (const page of pages) {
     await page.waitForSelector('body[data-screen="game"]');
     await page.evaluate(installProbe);
@@ -133,7 +140,19 @@ async function openPair(browser, base) {
   assert.equal(await a.textContent('#name-opp'), 'Bob');
   assert.equal(await b.textContent('#name-opp'), 'Ann');
   assert.equal(new URL(b.url()).search, '', 'invite code is cleared from the address bar');
-  return { a, b, errors, close: () => Promise.all(contexts.map((c) => c.close())) };
+  return { a, b, code, errors, close: () => Promise.all(contexts.map((c) => c.close())) };
+}
+
+const onePoint = (st) => st.score[0] + st.score[1] >= 1;
+
+// Both pages play until the first point has been scored.
+async function playPoint(a, b) {
+  const deadline = Date.now() + 60000;
+  const [st] = await Promise.all([
+    drive(a, { vx: 0.6, vy: 1.4 }, deadline, onePoint),
+    drive(b, { vx: -0.5, vy: 1.0, missEvery: 2 }, deadline, onePoint),
+  ]);
+  return st;
 }
 
 async function playGame(a, b, deadlineMs, options = {}) {
@@ -255,11 +274,7 @@ async function reconnectRun(browser, shots) {
     if (shots) await a.screenshot({ path: path.join(SHOTS, 'reaction.png') });
 
     // Play the first point.
-    const onePoint = (st) => st.score[0] + st.score[1] >= 1;
-    const [before] = await Promise.all([
-      drive(a, { vx: 0.6, vy: 1.4 }, Date.now() + 60000, onePoint),
-      drive(b, { vx: -0.5, vy: 1.0, missEvery: 2 }, Date.now() + 60000, onePoint),
-    ]);
+    const before = await playPoint(a, b);
 
     // Ann's connection drops. Bob is told and waits; Ann gets her seat back.
     await Promise.all([
@@ -305,6 +320,209 @@ async function reconnectRun(browser, shots) {
   }
 }
 
+// Can a page in this browser hold a WebSocket to that address? Some locked-down
+// machines send everything that is not localhost through a proxy that refuses it.
+async function browserReaches(browser, base) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(base);
+    return await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const ws = new WebSocket(new URL('ws', location.href.replace(/^http/, 'ws')));
+          ws.onopen = () => { ws.close(); resolve(true); };
+          ws.onerror = () => resolve(false);
+          setTimeout(() => resolve(false), 4000);
+        }),
+    );
+  } catch {
+    return false;
+  } finally {
+    await context.close();
+  }
+}
+
+// One player runs the server on their own computer and opens it as
+// "localhost". The link they send must still work on another device.
+async function networkRun(browser) {
+  const game = createGameServer({ points: 3, timing: { START_DELAY: 900, POINT_PAUSE: 700 } });
+  const port = await game.listen(0, '0.0.0.0');
+  const local = `http://localhost:${port}/`;
+  const [address] = await lanAddresses();
+  let pair;
+  let host;
+  let guest;
+  try {
+    if (!address) {
+      console.log('  this machine has no network address: nothing to check');
+      return;
+    }
+    const link = new RegExp(`^http://${address.replaceAll('.', '\\.')}:${port}/\\?room=[A-Z]{4}$`);
+    if (await browserReaches(browser, `http://${address}:${port}/`)) {
+      let sent = '';
+      pair = await openPair(browser, local, async (code, a) => (sent = (await a.textContent('#invite-url')).trim()));
+      const { a, b, code, errors } = pair;
+      assert.match(sent, link);
+      assert.ok(sent.endsWith(code));
+      assert.equal(new URL(b.url()).hostname, address, 'the guest is playing through the network address');
+      const st = await playPoint(a, b);
+      console.log(`  host on localhost, guest through ${address}: playing, ${st.score.join('-')} after the first point`);
+      assert.deepEqual(errors, []);
+      return;
+    }
+
+    // The browser here may not talk to the network address, so the guest is
+    // a plain socket instead: it still has to get in through that address.
+    host = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
+    const a = await host.newPage();
+    const errors = [];
+    a.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    a.on('pageerror', (e) => errors.push(e.message));
+    await a.goto(local);
+    await a.fill('#name', 'Ann');
+    await a.click('#btn-create');
+    await a.waitForSelector('#wait:not([hidden])');
+    const code = (await a.textContent('#room-code')).trim();
+    const sent = (await a.textContent('#invite-url')).trim();
+    assert.match(sent, link);
+    assert.ok(sent.endsWith(code));
+    assert.match(await a.textContent('#invite-note'), /same Wi-Fi or network/);
+    const page = await fetch(sent);
+    assert.equal(page.status, 200, 'the link opens the game from the network address');
+    assert.match(await page.text(), /<meta name="tt-server"/);
+
+    guest = new WebSocket(`ws://${address}:${port}/ws`);
+    const started = new Promise((resolve, reject) => {
+      guest.addEventListener('error', () => reject(new Error('no socket through the network address')));
+      guest.addEventListener('message', (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.t === 'start') resolve(msg);
+      });
+    });
+    await new Promise((resolve) => guest.addEventListener('open', resolve, { once: true }));
+    guest.send(JSON.stringify({ t: 'join', code, name: 'Bob' }));
+    const start = await started;
+    assert.deepEqual(start.names, ['Ann', 'Bob']);
+    await a.waitForSelector('body[data-screen="game"]');
+    assert.equal(await a.textContent('#name-opp'), 'Bob');
+    assert.deepEqual(errors, []);
+    console.log(`  host on localhost, link through ${address}: page served, guest seated over a plain socket`);
+    console.log('  (this browser may not open sockets to a network address, so no browser guest here)');
+  } finally {
+    guest?.close();
+    await host?.close();
+    await pair?.close();
+    await game.close();
+  }
+}
+
+function serveFolder(root) {
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+  return http.createServer((req, res) => {
+    let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (rel.endsWith('/')) rel += 'index.html';
+    const file = path.join(root, rel);
+    if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] ?? 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+const freePort = () =>
+  new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+
+// The copy built for plain file hosts such as GitHub Pages, served from
+// sub-folders of a different origin than the match server.
+async function staticRun(browser) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-site-'));
+  const game = createGameServer({ points: 3, timing: { START_DELAY: 900, POINT_PAUSE: 700 } });
+  const gamePort = await game.listen(0, '127.0.0.1');
+  const latePort = await freePort();
+  buildStatic(path.join(root, 'solo'));
+  buildStatic(path.join(root, 'online'), `http://127.0.0.1:${gamePort}`);
+  buildStatic(path.join(root, 'asleep'), `http://127.0.0.1:${latePort}`);
+  const site = serveFolder(root);
+  await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${site.address().port}`;
+  let pair;
+  let late;
+  const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
+  try {
+    // 1. No match server set: the computer opponent works, online play is not offered.
+    const errors = [];
+    const solo = await context.newPage();
+    solo.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    solo.on('pageerror', (e) => errors.push(e.message));
+    await solo.goto(`${base}/solo/?room=ABCD`);
+    assert.ok(await solo.isHidden('#btn-quick'));
+    assert.ok(await solo.isHidden('#btn-create'));
+    assert.ok(await solo.isHidden('#join-form'));
+    assert.equal(await solo.getAttribute('body', 'data-screen'), 'menu', 'an invite link does nothing here');
+    await solo.click('[data-level="easy"]');
+    await solo.waitForSelector('body[data-screen="game"]');
+    await solo.evaluate(installProbe);
+    await solo.mouse.move(VIEW.width / 2, VIEW.height * 0.7);
+    const st = await drive(solo, { vx: 0.4, vy: 1.0 }, Date.now() + 60000, onePoint);
+    assert.equal(await solo.textContent('#name-opp'), 'Rookie bot');
+    assert.deepEqual(errors, []);
+    console.log(`  practice-only copy: played the computer, ${st.score.join('-')} after the first point`);
+    await solo.close();
+
+    // 2. Pointed at a match server on another origin: two players meet and play.
+    pair = await openPair(browser, `${base}/online/`);
+    assert.equal(new URL(pair.b.url()).pathname, '/online/', 'the invite link leads back to the copy');
+    const score = (await playPoint(pair.a, pair.b)).score;
+    assert.equal(game.lobby.rooms.get(pair.code)?.players.length, 2);
+    assert.deepEqual(pair.errors, []);
+    console.log(`  copy + match server elsewhere: two players playing, ${score.join('-')} after the first point`);
+
+    // 3. The match server is asleep (free hosts do that): the page keeps
+    //    knocking until it is up instead of giving up.
+    const waiting = await context.newPage();
+    await waiting.goto(`${base}/asleep/`);
+    await waiting.click('#btn-quick');
+    await waiting.waitForFunction(() => /Waking the game server/.test(document.getElementById('menu-status').textContent));
+    // Meanwhile the computer opponent is still there, and choosing it stops the waiting.
+    assert.ok(await waiting.evaluate(() => getComputedStyle(document.getElementById('btn-create')).pointerEvents === 'none'));
+    const bored = await context.newPage();
+    await bored.goto(`${base}/asleep/`);
+    await bored.click('#btn-create');
+    await bored.waitForFunction(() => /Waking the game server/.test(document.getElementById('menu-status').textContent));
+    await bored.click('[data-level="medium"]');
+    await bored.waitForSelector('body[data-screen="game"]');
+    assert.equal(await bored.textContent('#name-opp'), 'Club bot');
+    assert.equal(await bored.textContent('#menu-status'), '');
+
+    late = createGameServer();
+    await late.listen(latePort, '127.0.0.1');
+    await waiting.waitForSelector('#wait:not([hidden])', { timeout: 20000 });
+    assert.equal(await waiting.textContent('#wait-title'), 'Looking for an opponent');
+    assert.equal(await waiting.textContent('#menu-status'), '');
+    // The page that gave up waiting never turns up in the lobby.
+    await sleep(3500);
+    assert.equal(await bored.getAttribute('body', 'data-screen'), 'game');
+    assert.equal(late.lobby.rooms.size, 0);
+    console.log('  sleeping match server: the page waited for it, then joined the queue; the computer stayed playable meanwhile');
+  } finally {
+    await pair?.close();
+    await context.close();
+    await game.close();
+    await late?.close();
+    site.closeAllConnections();
+    await new Promise((resolve) => site.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 const shots = process.argv.includes('--shots');
 if (shots) fs.mkdirSync(SHOTS, { recursive: true });
 const browser = await chromium.launch();
@@ -313,6 +531,8 @@ try {
   await cleanRun(browser, shots);
   await laggyRun(browser, shots);
   await reconnectRun(browser, shots);
+  await networkRun(browser);
+  await staticRun(browser);
   console.log('browser test passed');
 } finally {
   await browser.close();

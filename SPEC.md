@@ -64,6 +64,11 @@ Non-goals: accounts, rankings, spectators, spin physics, doubles.
   link (`/?room=CODE`).
 - **Practice** — offline against a computer opponent (easy / medium / hard).
 
+Invite links are written to work on the other device: when the host has the
+page open on `localhost`, the page asks its own server (`GET /lan`, answered
+only to the local machine) for the computer's network address and builds the
+link from that. On a phone the copy button opens the share sheet instead.
+
 ### 2.4 Around the rally
 
 - **Rally counter** — from the fourth hit of a point a small "Rally N" chip
@@ -171,6 +176,26 @@ when the reply arrived. Uncompensated it would be about 1.5 m past the paddle.
 Positions and velocities are sent in the sender's own frame; the receiver
 mirrors `x` and `z`.
 
+### Where the match server is
+
+The page reads `<meta name="tt-server">`:
+
+| Value | Meaning |
+|---|---|
+| empty | The server that served the page (the default) |
+| a URL | A match server on another address; the WebSocket goes to `<URL>/ws` |
+| `none` | No match server: the menu offers the computer opponent only |
+
+`scripts/build-static.js` writes a copy of the page for plain file hosts
+(GitHub Pages) with that value filled in from `GAME_SERVER_URL`. All paths in
+the page are relative, so the copy works from a sub-folder.
+
+A remote server on a free host may be asleep. The page pings its `/healthz`
+when it opens and, on **Quick match**, **Play a friend** or an invite link,
+keeps trying to connect for up to 75 seconds with a "Waking the game server"
+note before it reports failure. The computer opponent stays available during
+the wait, and choosing it ends the wait.
+
 ## 5. Structure
 
 ```
@@ -188,8 +213,11 @@ public/js/input.js  pointer → paddle
 public/js/net.js    WebSocket link, reconnect
 public/js/local.js  practice link: rules + computer opponent
 public/js/audio.js  synthesised sounds
-test/               unit, protocol and browser tests
+scripts/build-static.js  copy of the page for plain file hosts
+test/               unit, protocol, browser and stress tests
 Dockerfile          container image for hosting
+render.yaml         blueprint for hosting the server on Render
+.github/workflows/  tests on every push; GitHub Pages publishing
 ```
 
 Dependencies: `ws` (server), `three` (rendering, served from `node_modules`).
@@ -204,7 +232,8 @@ muted.
 
 ## 7. Acceptance
 
-All of the following pass (`npm test`, `npm run test:browser`).
+All of the following pass (`npm test`, `npm run test:browser`,
+`npm run test:soak`).
 
 - Unit tests: solved shots land where aimed and clear the net; serves bounce
   on both sides; the Judge classifies each outcome; scoring and serve rotation
@@ -218,5 +247,16 @@ All of the following pass (`npm test`, `npm run test:browser`).
   rematch and leaving work, and lag compensation holds under added delay. A
   third run drops one player's connection and then reloads their page
   mid-match; both times they land back in the same game with the same score.
+- Browser test, hosting: a host on `localhost` hands out an invite link with
+  the machine's network address and a guest gets in through it; the static
+  copy plays the computer without a server, plays online against a match
+  server on another origin, and waits for a server that is still starting.
+- Static copy test: complete, relative paths only, server setting filled in,
+  and the build never wipes a directory it did not create.
+- Stress test: 300 simulated players (also run with 1,000) play quick matches
+  for 20 s while about 4% of them every 100 ms drop and reconnect, return too
+  late, take over their own seat, walk out or send junk. No inconsistent
+  state seen by any player, no server errors, no rooms or queue entries left
+  behind, no memory growth.
 - Visual check at phone portrait, small landscape, tablet, desktop and
   ultrawide sizes; touch input checked on an emulated phone.

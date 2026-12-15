@@ -6,6 +6,10 @@
   <title>Table Tennis Online</title>
   <meta name="description" content="Play table tennis against a friend in your browser. First to 11.">
   <meta name="theme-color" content="#1c0f28">
+  <!-- Where the match server is. Empty: the server that served this page.
+       A URL: that server (for a copy hosted as plain files, e.g. GitHub Pages).
+       "none": this copy has no server and is practice only. -->
+  <meta name="tt-server" content="">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='27' cy='26' r='20' fill='%23ff6b57'/%3E%3Crect x='36' y='40' width='10' height='22' rx='4' transform='rotate(-40 41 51)' fill='%23d9a066'/%3E%3Ccircle cx='52' cy='14' r='7' fill='%23fff6e2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
@@ -60,23 +64,26 @@
   <main id="menu" class="screen">
     <div class="card">
       <h1>Table Tennis <span>Online</span></h1>
-      <p class="tag">First to 11. Two players, anywhere.</p>
+      <p class="tag" id="tagline">First to 11. Two players, anywhere.</p>
 
       <label class="field">
         <span>Your name</span>
         <input id="name" type="text" maxlength="16" autocomplete="nickname" placeholder="Player">
       </label>
 
-      <button id="btn-quick" class="btn primary" type="button">Quick match</button>
-      <button id="btn-create" class="btn" type="button">Play a friend</button>
-      <form id="join-form" class="row">
-        <input id="code" type="text" maxlength="4" placeholder="Room code" aria-label="Room code"
-               autocapitalize="characters" autocomplete="off" spellcheck="false">
-        <button class="btn" type="submit">Join</button>
-      </form>
+      <div id="online-options">
+        <button id="btn-quick" class="btn primary" type="button">Quick match</button>
+        <button id="btn-create" class="btn" type="button">Play a friend</button>
+        <form id="join-form" class="row">
+          <input id="code" type="text" maxlength="4" placeholder="Room code" aria-label="Room code"
+                 autocapitalize="characters" autocomplete="off" spellcheck="false">
+          <button class="btn" type="submit">Join</button>
+        </form>
+      </div>
+      <p id="menu-status" class="muted" role="status"></p>
       <p id="menu-error" class="error" role="alert"></p>
 
-      <div class="divider"><span>or practise against the computer</span></div>
+      <div class="divider"><span id="practice-label">or play the computer</span></div>
       <div class="row three">
         <button class="btn small" type="button" data-level="easy">Easy</button>
         <button class="btn small" type="button" data-level="medium">Medium</button>
@@ -97,7 +104,8 @@
       <div id="wait-room">
         <div class="code" id="room-code" aria-label="Room code"></div>
         <button id="btn-copy" class="btn primary" type="button">Copy invite link</button>
-        <p class="muted">Send them the link or the code. The game starts as soon as they join.</p>
+        <p id="invite-url" class="link"></p>
+        <p id="invite-note" class="muted">Send them the link or the code. The game starts as soon as they join.</p>
       </div>
       <div class="spinner" aria-hidden="true"></div>
       <button id="btn-cancel" class="btn ghost" type="button">Cancel</button>

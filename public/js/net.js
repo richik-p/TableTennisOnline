@@ -9,6 +9,26 @@ const ATTEMPT_MS = 4000; // give up on one connection attempt after this long
 const RETRY_MS = 900;
 const SESSION_KEY = 'tt.session';
 
+// Where the match server is: see the tt-server meta tag in index.html.
+const setting = document.querySelector('meta[name="tt-server"]')?.content.trim() ?? '';
+/** False for a copy of the game with no match server: practice only. */
+export const HAS_SERVER = setting !== 'none';
+/** True when the server is not the one that served this page. */
+export const REMOTE_SERVER = HAS_SERVER && setting !== '';
+
+function serverBase() {
+  return new URL(REMOTE_SERVER ? setting.replace(/\/?$/, '/') : './', window.location.href);
+}
+
+/**
+ * Free hosting tiers put an idle server to sleep. Knock on it as the page
+ * loads, so it is awake by the time someone presses a button.
+ */
+export function wakeServer() {
+  if (!REMOTE_SERVER) return;
+  fetch(new URL('healthz', serverBase()), { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+}
+
 /** The seat saved by this tab, if it was in a match when the page went away. */
 export function savedSession() {
   try {
@@ -47,7 +67,7 @@ export class NetLink {
   /** Open a socket. Resolves when it is open, rejects if it never opens. */
   connect() {
     return new Promise((resolve, reject) => {
-      const url = new URL('./ws', window.location.href);
+      const url = new URL('ws', serverBase());
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       url.search = '';
       url.hash = '';

@@ -7,8 +7,10 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test test/physics.test.js test/rules.test.js test/server.test.js",
-    "test:browser": "node test/browser.e2e.js"
+    "build:static": "node scripts/build-static.js",
+    "test": "node --test test/physics.test.js test/rules.test.js test/static.test.js test/server.test.js",
+    "test:browser": "node test/browser.e2e.js",
+    "test:soak": "node --expose-gc test/soak.js"
   },
   "engines": {
     "node": ">=18"

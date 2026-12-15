@@ -1,0 +1,15 @@
+# Blueprint for hosting the game server on Render (https://render.com):
+# New → Blueprint → pick this repository. One web service serves the page and
+# runs the matches. The free plan sleeps when idle; the page waits for it to
+# wake up. Run a single instance: matches are held in memory.
+services:
+  - type: web
+    name: table-tennis-online
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

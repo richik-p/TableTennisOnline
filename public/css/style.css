@@ -412,6 +412,21 @@ input::placeholder { color: var(--ink-faint); }
 .btn.small { height: 42px; font-size: 15px; padding: 0 8px; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 
+#online-options { display: contents; } /* its buttons lay out as part of the card */
+/* Waiting for the match server: online choices are held, the computer opponent is not. */
+.card.busy #online-options .btn, .card.busy #online-options input { opacity: 0.55; pointer-events: none; }
+#menu-status:empty { display: none; }
+.link {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.link:empty { display: none; }
+
 .row { display: flex; gap: 8px; margin: 0; }
 .row.three > * { flex: 1; }
 .error { min-height: 0; margin: 0; color: var(--bad); font-size: 14px; font-weight: 700; }

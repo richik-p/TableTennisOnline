@@ -28,6 +28,16 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [x] 21. Browser test covers a dropped connection, a page reload and reactions
 - [x] 22. CI: run the tests on every push
 
+### Milestone 3: getting it in front of two people
+
+- [x] 23. Invite links that work on another device on the same network
+- [x] 24. Page can use a match server on another address, or none (practice only)
+- [x] 25. Static copy of the page for GitHub Pages, with a workflow that publishes it
+- [x] 26. Wait for a sleeping match server instead of failing
+- [x] 27. Stress test: hundreds of simulated players with dropped connections and junk
+- [x] 28. Browser test covers the network invite link and the static copy
+- [x] 29. Hosting guide: one host for everything, or GitHub Pages plus a match server
+
 ## Log
 
 - **1 Spec** — `SPEC.md` covers game design, physics, netcode, message table, file layout and acceptance checks.
@@ -54,8 +64,18 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **21 Browser test** — third run in `test/browser.e2e.js`: reactions both ways, then one player's socket is cut (the other sees the countdown banner, the seat is taken back), then that player's page is reloaded mid-match (same score, same opponent), and the game is played out.
 - **22 CI** — `.github/workflows/test.yml` runs `npm ci` and `npm test` (unit and protocol tests) on every push to `main` and on pull requests. The browser test is not part of it: it needs Playwright and is run by hand.
 
+- **23 Network invite links** — started on `0.0.0.0`, the server prints the address other devices can use. A page opened on `localhost` asks `GET /lan` (answered only to the local machine) for that address and writes the invite link with it, with a note that it works on the same network. On phones the copy button opens the share sheet.
+- **24 Server setting** — `<meta name="tt-server">` in `public/index.html`: empty means the server that served the page, a URL means a match server elsewhere, `none` hides online play and leaves the computer opponent. `/healthz` is readable from other origins so a page hosted elsewhere can wake the server.
+- **25 Static copy** — `scripts/build-static.js` (`npm run build:static`) writes the page, `shared/` and the two three.js files to `dist/` with the server setting filled in from `GAME_SERVER_URL`; it refuses to wipe a directory it did not create. `.github/workflows/pages.yml` tests, builds and publishes it to GitHub Pages on every push to `main`, and only posts a notice when Pages is not switched on yet.
+- **26 Sleeping server** — with a remote match server the page pings it on load and, when asked to go online, retries for up to 75 s behind a "Waking the game server" note. The online buttons are held meanwhile; the computer opponent stays available and choosing it stops the waiting.
+- **27 Stress test** — `test/soak.js` (`npm run test:soak`). 300 players for 20 s: 7,505 games started, 5,792 finished, about 19,000 messages a second, 878 dropped connections, 208 takeovers, 312 walkouts, 895 junk bursts; nothing inconsistent, 0 rooms left, heap 7.4 → 10.3 MB. 1,000 players for 45 s: 43,201 games started, about 48,600 messages a second, same clean result.
+- **28 Browser test** — two more runs. Network: the host on `localhost` gets a link with the machine's address and a guest joins through it. Static copy, served from sub-folders of another origin: practice-only plays the computer and ignores invite links, the online copy seats two players through a match server on a different address, and the third copy waits for a server that starts late.
+- **29 Hosting guide** — README sections "Play with someone" and "Put it online"; `render.yaml` blueprint for the server.
+
 ## Notes
 
 - The GitHub repository uses SHA-256 object IDs; the local clone had been created as SHA-1 and could not push, so it was rebuilt as SHA-256 with the same commits.
 - Building the image here needed the base image from a mirror and the sandbox proxy's certificate passed in, because Docker Hub rate-limits this network; the committed `Dockerfile` is the plain version.
+- The browser in this sandbox may not open WebSockets to anything but localhost, so in the network run here the guest joined through the network address as a plain socket rather than as a second browser page; the test uses a browser guest wherever the browser allows it.
+- Not tried yet: the Pages workflow publishing for real (Pages has to be switched on in the repository settings first) and `render.yaml` on a Render account.
 - Headless Chromium here renders in software (about 23 fps at 1280×720), so the browser test uses a 640×360 window to hold 60 fps.

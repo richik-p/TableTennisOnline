@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import WebSocket from 'ws';
 import { createGameServer } from '../server/index.js';
 
@@ -107,6 +108,28 @@ test('static files: page, shared module, vendor allowlist, traversal', async () 
   assert.equal(await (await get('/healthz')).text(), 'ok');
   const etag = shared.headers.get('etag');
   assert.equal((await get('/shared/physics.js', { 'If-None-Match': etag })).status, 304);
+});
+
+test('the network address for invite links is only given to the local page', async () => {
+  // Asked from this machine by name or loopback address: a list of http URLs on this port.
+  const local = await fetch(`http://127.0.0.1:${port}/lan`);
+  assert.equal(local.status, 200);
+  const { urls } = await local.json();
+  assert.ok(Array.isArray(urls));
+  for (const url of urls) {
+    assert.match(url, new RegExp(`^http://\\d+\\.\\d+\\.\\d+\\.\\d+:${port}/$`));
+    assert.doesNotMatch(url, /127\.0\.0\.1/);
+  }
+  // Asked for under any other host name (a proxy in front, a public address): nothing.
+  const status = await new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/lan', headers: { Host: 'game.example.com' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      })
+      .on('error', reject);
+  });
+  assert.equal(status, 404);
 });
 
 test('join errors: unknown room and full room', async () => {
