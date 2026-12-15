@@ -47,7 +47,10 @@ const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 function routedAddress() {
   return new Promise((resolve) => {
     const sock = dgram.createSocket('udp4');
+    let finished = false;
     const done = (address) => {
+      if (finished) return;
+      finished = true;
       try {
         sock.close();
       } catch {
@@ -56,6 +59,7 @@ function routedAddress() {
       resolve(address);
     };
     sock.once('error', () => done(null));
+    setTimeout(() => done(null), 500).unref(); // never keep the caller waiting
     sock.connect(53, '192.0.2.1', () => {
       let address = null;
       try {
@@ -292,8 +296,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = await game.listen(Number(process.env.PORT) || 3000, host);
   console.log(`Table Tennis Online running at http://localhost:${port}`);
   if (host === '0.0.0.0') {
-    const [address] = await lanAddresses();
-    if (address) console.log(`Other devices on your network: http://${address}:${port}`);
+    // A convenience only: nothing waits for it and it may find nothing.
+    lanAddresses()
+      .then(([address]) => {
+        if (address) console.log(`Other devices on your network: http://${address}:${port}`);
+      })
+      .catch(() => {});
   }
 
   // Hosts stop a container with SIGTERM: close up and exit rather than be killed.
