@@ -4,6 +4,11 @@ A 3D table tennis game for two players in the browser. Send a friend a link,
 move your paddle with the mouse or a finger, first to 11 wins. There is also a
 practice mode against the computer.
 
+**Play it:** <https://richik-p.github.io/TableTennisOnline/>. That copy is
+on GitHub Pages and has the computer opponent; playing another person over
+the internet starts working there once the match server is hosted (see
+[Put it online](#put-it-online)).
+
 - Design and netcode: [SPEC.md](SPEC.md)
 - Build log: [TASKS.md](TASKS.md)
 

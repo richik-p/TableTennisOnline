@@ -42,7 +42,7 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 
 - [x] 30. `main` is the default branch (done by the owner in the repository settings)
 - [x] 31. One-step server deploy: Render link and blueprint checked against Render's own examples
-- [ ] 32. GitHub Pages switched on (Settings → Pages → Source: GitHub Actions) and the page published
+- [x] 32. GitHub Pages switched on (Settings → Pages → Source: GitHub Actions) and the page published
 - [ ] 33. Match server running on a host
 - [ ] 34. `GAME_SERVER_URL` set, so the published page offers online play
 - [ ] 35. Two people play a game on the live address
@@ -83,6 +83,7 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 
 - **30 Default branch** — switched to `main` by the owner; this had to be done in the GitHub settings.
 - **31 Server deploy** — README has a Render deploy link for this repository. `render.yaml` uses the same fields as Render's current Node examples. The Pages workflow now tells "Pages is off" (a notice, nothing published) apart from "could not read the setting" (a warning, and it tries to publish). A manual run of the workflow on `main` built the copy and skipped publishing, as intended while Pages is off.
+- **32 Published** — the owner switched Pages on; the Pages workflow then built and deployed commit `427820d`, and GitHub reports the deployment live at <https://richik-p.github.io/TableTennisOnline/>. It is the practice-only copy (computer opponent) until a match server address is set. The development session cannot open that address, so the live page itself was not looked at from here: what was checked is GitHub's deployment status, that the uploaded copy is the size of a local build of the same commit, and that the same build passes the static-copy and browser tests when served from a sub-folder.
 
 ## Notes
 
