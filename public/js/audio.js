@@ -73,41 +73,55 @@ export class Sound {
     src.start(t, Math.random() * 0.5, dur + 0.02);
   }
 
+  // Sounds in the style of an old sound chip: square and triangle waves and
+  // short noise, with quick pitch drops.
+
   paddle(power = 0.5) {
     const p = Math.min(1.2, Math.max(0.1, power));
-    this.tone(430 + p * 260, 190, 0.07, 0.35 + p * 0.3, 'triangle');
-    this.burst(1900, 0.8, 0.045, 0.25 + p * 0.3);
+    this.tone(620 + p * 420, 300, 0.06, 0.12 + p * 0.08, 'square');
+    this.tone(1240 + p * 500, 700, 0.03, 0.12, 'triangle');
+    this.burst(2400, 0.9, 0.03, 0.18 + p * 0.2);
   }
 
   table(speed = 2) {
-    const g = Math.min(0.55, 0.16 + speed * 0.09);
-    this.tone(1250, 760, 0.045, g, 'sine');
-    this.burst(3200, 1.2, 0.02, g * 0.5);
+    const g = Math.min(0.4, 0.12 + speed * 0.06);
+    this.tone(1480, 1100, 0.04, g, 'triangle');
+    this.burst(4200, 1.4, 0.015, g * 0.4);
   }
 
   floor() {
-    this.tone(520, 300, 0.05, 0.14, 'sine');
+    this.tone(500, 320, 0.05, 0.12, 'triangle');
   }
 
   net() {
-    this.burst(320, 0.7, 0.16, 0.5, 'lowpass');
+    this.tone(130, 90, 0.14, 0.12, 'square');
+    this.burst(380, 0.7, 0.12, 0.4, 'lowpass');
+  }
+
+  /** The click of a menu button. */
+  blip() {
+    this.tone(990, 990, 0.035, 0.08, 'square');
+  }
+
+  // Note sequences: [frequency, start (s), length (s)].
+  tune(notes, gain = 0.1, type = 'square') {
+    for (const [f, at, len] of notes) this.tone(f, f * 0.995, len, gain, type, at);
   }
 
   pointWon() {
-    this.tone(660, 660, 0.09, 0.22, 'triangle');
-    this.tone(990, 990, 0.16, 0.22, 'triangle', 0.09);
+    this.tune([[784, 0, 0.07], [1047, 0.07, 0.07], [1319, 0.14, 0.14]]);
   }
 
   pointLost() {
-    this.tone(330, 300, 0.12, 0.2, 'triangle');
-    this.tone(247, 220, 0.2, 0.2, 'triangle', 0.11);
+    this.tune([[392, 0, 0.1], [330, 0.1, 0.1], [262, 0.2, 0.18]], 0.09);
   }
 
   gameWon() {
-    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.22, 0.24, 'triangle', i * 0.11));
+    this.tune([[523, 0, 0.1], [659, 0.1, 0.1], [784, 0.2, 0.1], [1047, 0.3, 0.16], [784, 0.46, 0.08], [1047, 0.54, 0.4]]);
+    this.tune([[262, 0, 0.3], [392, 0.3, 0.6]], 0.12, 'triangle');
   }
 
   gameLost() {
-    [392, 330, 262].forEach((f, i) => this.tone(f, f * 0.97, 0.28, 0.22, 'triangle', i * 0.16));
+    this.tune([[494, 0, 0.16], [466, 0.18, 0.16], [440, 0.36, 0.16], [415, 0.54, 0.5]], 0.09);
   }
 }

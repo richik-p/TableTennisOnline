@@ -24,8 +24,9 @@ Non-goals: accounts, rankings, spectators, spin physics, doubles.
 - Each player always sees themselves at the near end of the table; the
   opponent's world is mirrored.
 - The paddle sits on a vertical plane just behind your end of the table and
-  follows the pointer exactly (mouse hover, or drag with a finger; on touch it
-  sits slightly above the finger so it stays visible).
+  follows the pointer (mouse hover, or drag with a finger; on touch it sits
+  slightly above the finger so it stays visible), read at an even pace as
+  described under "Smoothness" in section 6.
 - **Hit**: automatic when the ball reaches your paddle after bouncing on your
   side. What the swing does:
   - sideways paddle speed aims the shot left/right,
@@ -213,6 +214,7 @@ public/js/input.js  pointer → paddle
 public/js/net.js    WebSocket link, reconnect
 public/js/local.js  practice link: rules + computer opponent
 public/js/audio.js  synthesised sounds
+public/fonts/       pixel fonts and their licences
 scripts/build-static.js  copy of the page for plain file hosts
 test/               unit, protocol, browser and stress tests
 Dockerfile          container image for hosting
@@ -224,11 +226,54 @@ Dependencies: `ws` (server), `three` (rendering, served from `node_modules`).
 
 ## 6. Look and sound
 
-Original "evening hall" style: plum-to-ember backdrop, deep teal table with
-cream lines, coral paddle for you and blue for the opponent, a warm glowing
-ball with a drop shadow and short trail, bounce rings on the table. Sounds are
-synthesised with WebAudio (paddle, table, net, point won/lost) and can be
-muted.
+An original retro arcade look: a 3D hall drawn at low resolution like an old
+console game.
+
+- **Picture.** The scene is drawn at a low internal resolution (about 330
+  pixels on the short side of the screen) and scaled up with hard pixel
+  edges. A last pass adds a 4×4 ordered dither with a limited number of
+  colour levels, a vignette and faint scanlines. "Screen: sharp" on the menu
+  draws at full resolution instead; the choice is remembered (`tt.screen` in
+  local storage).
+- **Hall.** A sports hall: red court floor, barriers with the game's name in
+  pixel letters, stands with a two-frame pixel crowd that cheers faster after
+  long rallies and when a game is won, walls, a banner, windows and roof
+  lamps. One spotlight casts hard shadows; sky and fill lights soften the rest.
+- **Table and kit.** A blue table on legs with white lines, a net with posts,
+  and a flip scoreboard beside the table. Paddles are red on one face and
+  black on the other. The ball is white with a dark outline so it reads at low
+  resolution, with a blob shadow and a short trail; bounces leave a mark and
+  hard hits throw sparks.
+- **Players.** Low-poly figures whose arms reach the paddle with two-bone IK;
+  they step and crouch toward wide or low balls and turn their heads to follow
+  the ball. The opponent is always shown. Your own figure appears only in the
+  menu fly-around, so it never hides the ball.
+- **Camera.** A fixed play view that drifts slightly with the rally and
+  shakes briefly on hard hits; the menu slowly circles the hall.
+- **Type.** Press Start 2P and VT323 pixel fonts, bundled with the page under
+  the SIL Open Font License (`public/fonts/`). Panels and buttons are drawn
+  as pixel windows.
+- **Sound.** Synthesised with WebAudio in the manner of an old sound chip:
+  paddle, table, floor and net knocks, square-wave jingles for points and
+  games, and a blip on menu buttons. Can be muted.
+
+### Smoothness
+
+- **Pointer.** Pointer events do not arrive in step with frames (a 125 Hz
+  mouse gives a 60 Hz frame two updates one time and three the next), so the
+  newest pointer position moves the paddle unevenly. The paddle is placed
+  where the pointer was 7 ms before the frame, interpolated between the
+  pointer reports around that time, including the browser's coalesced
+  reports. When reports run late the last movement is carried on for at most
+  8 ms; from 12 ms late that guess is taken back gradually, and by 20 ms the
+  pointer counts as stopped and the paddle rests where it stopped.
+- **Ball.** Physics runs in fixed 1/240 s steps. The ball is drawn between
+  the last two steps, according to how far the frame is into the next step,
+  rather than at the last step.
+- **Opponent.** The opponent's paddle follows the positions it receives with
+  a critically damped spring, and jumps to the contact point when their hit
+  arrives, so a hit is never drawn away from the ball.
+- **Paddles** lean with sideways speed and tilt with vertical speed.
 
 ## 7. Acceptance
 
@@ -251,6 +296,8 @@ All of the following pass (`npm test`, `npm run test:browser`,
   the machine's network address and a guest gets in through it; the static
   copy plays the computer without a server, plays online against a match
   server on another origin, and waits for a server that is still starting.
+  The screen button switches between the retro and sharp picture and the
+  choice survives a reload.
 - Static copy test: complete, relative paths only, server setting filled in,
   and the build never wipes a directory it did not create.
 - Stress test: 300 simulated players (also run with 1,000) play quick matches

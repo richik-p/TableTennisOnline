@@ -21,6 +21,16 @@ const VEL_WINDOW = 0.07; // seconds of paddle history a swing is measured over
 const SWING_TIME = 0.22;
 const SERVE_GRACE_MS = 300; // ignore presses right as the serve opens
 const MAX_LAG = 0.6; // seconds of round trip we are willing to hide
+const OPP_FOLLOW = 30; // how stiffly the drawn opponent paddle follows their real one (1/s)
+const REST = { x: 0.28, y: 0.22 }; // where my paddle waits while the menus are up
+
+// Critically damped spring, solved exactly so any frame time is stable.
+function spring(pos, vel, target, omega, dt) {
+  const x = pos - target;
+  const e = Math.exp(-omega * dt);
+  const k = (vel + omega * x) * dt;
+  return [target + (x + k) * e, (vel - omega * k) * e];
+}
 
 const WON_TEXT = {
   net: 'Into the net',
@@ -69,12 +79,13 @@ export class Game {
     this.acc = 0;
     this.events = [];
     this.off = { x: 0, y: 0, z: 0 }; // drawn position minus simulated position
+    this.before = { x: 0, y: 0, z: 0 }; // ball position one physics step ago, to draw between steps
     this.shown = { x: 0, y: 0, z: 0, visible: false };
 
     this.pad = { x: 0, y: 0.25, vx: 0, vy: 0 };
     this.prev = { x: 0, y: 0.25 };
     this.history = [];
-    this.opp = { x: 0, y: 0.25, tx: 0, ty: 0.25 };
+    this.opp = { x: 0, y: 0.25, vx: 0, vy: 0, tx: 0, ty: 0.25 };
     this.swingMe = 0;
     this.swingOpp = 0;
     this.padOpacity = 0.8;
@@ -88,6 +99,11 @@ export class Game {
     this.sentPad = { x: NaN, y: NaN };
 
     input.onPress = () => this.tryServe();
+  }
+
+  showScore(server) {
+    this.ui.score(this.score, server, this.me, this.names);
+    this.scene.setScore(this.score[this.me], this.score[1 - this.me]);
   }
 
   get oppName() {
@@ -116,7 +132,7 @@ export class Game {
     this.rally = 0;
     this.opp.tx = 0;
     this.opp.ty = 0.25;
-    this.ui.score(this.score, this.server, this.me, this.names);
+    this.showScore(this.server);
     this.ui.rally(0);
     if (resumed) this.ui.banner('Back in play', 'Replaying the point', 'info');
     else this.ui.banner('Get ready', `First to ${this.points}`, 'info');
@@ -160,7 +176,7 @@ export class Game {
     this.off.x = this.off.y = this.off.z = 0;
     this.scene.cutTrail();
     this.ui.rally(0);
-    this.ui.score(this.score, this.server, this.me, this.names);
+    this.showScore(this.server);
     this.ui.hint(this.server === this.me ? 'Click or tap to serve' : `${this.oppName} is serving`);
   }
 
@@ -184,6 +200,11 @@ export class Game {
       if (Math.hypot(off.x, off.y, off.z) > 0.9) off.x = off.y = off.z = 0;
     }
     Object.assign(this.ball, m);
+    this.mark();
+    // Whatever the opponent's paddle looked like a moment ago, it met the ball here.
+    const o = this.opp;
+    o.x = o.tx = m.x;
+    o.y = o.ty = m.y;
     this.owner = 'opp';
     this.judge = new Judge(1, !!msg.serve);
     this.reported = false;
@@ -194,8 +215,10 @@ export class Game {
     this.acc = 0;
     this.countHit();
     this.swingOpp = 1;
-    this.sound.paddle(0.4);
-    this.scene.hitFlash(m.x, m.y, m.z, 0.4);
+    const power = Math.min(1.2, Math.hypot(m.vx, m.vy, m.vz) / 9);
+    this.sound.paddle(power);
+    this.scene.hitFlash(m.x, m.y, m.z, power);
+    this.scene.kick(power * 0.15);
     this.ui.hint('');
   }
 
@@ -212,10 +235,12 @@ export class Game {
     this.judge = null;
     this.reported = true;
     this.timeScale = 1;
+    const rally = this.rally;
     this.rally = 0;
     this.ui.rally(0);
-    this.ui.score(this.score, msg.over ? -1 : this.server, this.me, this.names);
+    this.showScore(msg.over ? -1 : this.server);
     this.ui.hint('');
+    this.scene.cheer(msg.over ? 2.5 : 0.8 + rally / 8);
 
     const title = (won ? WON_TEXT : LOST_TEXT)[msg.o] ?? (won ? 'Point!' : 'Point lost');
     let sub = won ? 'Your point' : `Point to ${this.oppName}`;
@@ -269,6 +294,7 @@ export class Game {
     this.mode = 'rally';
     this.live = true;
     this.acc = 0;
+    this.mark();
     this.countHit();
     this.off.x = this.off.y = this.off.z = 0;
     this.link.sendHit({
@@ -284,6 +310,7 @@ export class Game {
     this.swingMe = 1;
     this.sound.paddle(v.clean ? v.power : v.power * 0.5);
     this.scene.hitFlash(b.x, b.y, b.z, v.power);
+    this.scene.kick(0.2 + v.power * 0.45);
     this.ui.hint('');
   }
 
@@ -300,11 +327,13 @@ export class Game {
     const dt = clamp((now - this.last) / 1000, 0, 0.25);
     this.last = now;
 
-    this.updatePaddle(now / 1000);
+    this.updatePaddle(now);
     this.link?.update?.(dt);
-    const k = 1 - Math.exp(-dt * 22);
-    this.opp.x += (this.opp.tx - this.opp.x) * k;
-    this.opp.y += (this.opp.ty - this.opp.y) * k;
+    // The opponent's paddle arrives in steps (30 a second online); a spring
+    // turns that into smooth movement.
+    const o = this.opp;
+    [o.x, o.vx] = spring(o.x, o.vx, o.tx, OPP_FOLLOW, dt);
+    [o.y, o.vy] = spring(o.y, o.vy, o.ty, OPP_FOLLOW, dt);
 
     if (this.mode === 'serve' && this.server === this.me && now - this.serveSince > SERVE.AUTO_MS) {
       this.tryServe();
@@ -314,11 +343,13 @@ export class Game {
     this.sendPad(now);
   }
 
-  updatePaddle(t) {
+  updatePaddle(now) {
+    const t = now / 1000;
     const pad = this.pad;
     this.prev.x = pad.x;
     this.prev.y = pad.y;
-    const hit = this.input.seen ? this.scene.pointerToPlane(this.input.x, this.input.y) : null;
+    const at = this.input.sample(now);
+    const hit = at ? this.scene.pointerToPlane(at.x, at.y) : null;
     if (hit) {
       pad.x = clamp(hit.x, -PADDLE.X_MAX, PADDLE.X_MAX);
       pad.y = clamp(hit.y, PADDLE.Y_MIN, PADDLE.Y_MAX);
@@ -353,10 +384,18 @@ export class Game {
     }
   }
 
+  /** Draw from here: the ball has just been put somewhere rather than flown there. */
+  mark() {
+    this.before.x = this.ball.x;
+    this.before.y = this.ball.y;
+    this.before.z = this.ball.z;
+  }
+
   substep(frac) {
     const b = this.ball;
     const ev = this.events;
     ev.length = 0;
+    this.mark();
     stepBall(b, PHYS.DT, ev);
     for (const e of ev) {
       if (e.type === 'table') {
@@ -406,9 +445,14 @@ export class Game {
       this.off.x *= fade;
       this.off.y *= fade;
       this.off.z *= fade;
-      shown.x = this.ball.x + this.off.x;
-      shown.y = this.ball.y + this.off.y;
-      shown.z = this.ball.z + this.off.z;
+      // Physics runs in fixed steps; draw between the last two so the ball
+      // moves the same distance every frame instead of in uneven jumps.
+      const f = clamp(this.acc / PHYS.DT, 0, 1);
+      const b = this.ball;
+      const p = this.before;
+      shown.x = lerp(p.x, b.x, f) + this.off.x;
+      shown.y = lerp(p.y, b.y, f) + this.off.y;
+      shown.z = lerp(p.z, b.z, f) + this.off.z;
       shown.visible = true;
     } else if (this.mode === 'serve') {
       // The ball waits in front of whoever is serving, following their paddle.
@@ -425,8 +469,18 @@ export class Game {
     // Fade my paddle as the ball comes close so it never hides the ball.
     const near = shown.visible ? clamp((shown.z - 0.4) / 0.7, 0, 1) : 0;
     this.padOpacity += (lerp(0.8, 0.42, near) - this.padOpacity) * (1 - Math.exp(-dt * 14));
-    this.scene.setPaddle(this.scene.me, this.pad.x, this.pad.y, this.swingMe, this.padOpacity);
-    this.scene.setPaddle(this.scene.opp, this.opp.x, this.opp.y, this.swingOpp);
+    const idle = this.mode === 'idle';
+    this.scene.setAttract(idle);
+    if (idle) {
+      // Behind the menus the camera tours the hall; both players wait ready.
+      this.scene.setPaddle(this.scene.me, REST.x, REST.y, 0, 1);
+      this.scene.setPaddle(this.scene.opp, -REST.x, REST.y, 0);
+    } else {
+      const pad = this.pad;
+      this.scene.setPaddle(this.scene.me, pad.x, pad.y, this.swingMe, this.padOpacity, pad.vx, pad.vy);
+      this.scene.setPaddle(this.scene.opp, this.opp.x, this.opp.y, this.swingOpp, 1, this.opp.vx, this.opp.vy);
+    }
+    this.scene.focusX = idle ? 0 : this.pad.x;
     this.scene.render(dt);
   }
 

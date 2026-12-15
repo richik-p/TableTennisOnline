@@ -467,11 +467,22 @@ async function staticRun(browser) {
     assert.ok(await solo.isHidden('#btn-create'));
     assert.ok(await solo.isHidden('#join-form'));
     assert.equal(await solo.getAttribute('body', 'data-screen'), 'menu', 'an invite link does nothing here');
+    // The screen button turns the retro filter off and on, and the page remembers it.
+    const screenMode = () => solo.evaluate(() => [window.__tt.scene.retro, localStorage.getItem('tt.screen')].join());
+    await solo.click('#btn-screen');
+    assert.equal(await solo.textContent('#btn-screen'), 'Screen: sharp');
+    assert.equal(await screenMode(), 'false,sharp');
+    await solo.reload();
+    assert.equal(await screenMode(), 'false,sharp');
+    await solo.click('#btn-screen');
+    assert.equal(await solo.textContent('#btn-screen'), 'Screen: retro');
+    assert.equal(await screenMode(), 'true,retro');
     await solo.click('[data-level="easy"]');
     await solo.waitForSelector('body[data-screen="game"]');
     await solo.evaluate(installProbe);
     await solo.mouse.move(VIEW.width / 2, VIEW.height * 0.7);
-    const st = await drive(solo, { vx: 0.4, vy: 1.0 }, Date.now() + 60000, onePoint);
+    // Let every fourth ball go, so a long rally with the bot cannot outlast the deadline.
+    const st = await drive(solo, { vx: 0.4, vy: 1.0, missEvery: 4 }, Date.now() + 60000, onePoint);
     assert.equal(await solo.textContent('#name-opp'), 'Rookie bot');
     assert.deepEqual(errors, []);
     console.log(`  practice-only copy: played the computer, ${st.score.join('-')} after the first point`);

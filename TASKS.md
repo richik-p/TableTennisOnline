@@ -47,6 +47,18 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [ ] 34. `GAME_SERVER_URL` set, so the published page offers online play
 - [ ] 35. Two people play a game on the live address
 
+### Milestone 5: retro look, smoother feel
+
+- [x] 36. Retro picture: low-resolution render with dither, vignette and scanlines, and a sharp option
+- [x] 37. Sports hall: court floor, barriers, stands with a pixel crowd, lamps, hard shadows
+- [x] 38. Table, net, scoreboard, paddles and ball redone to look like the real thing
+- [x] 39. Player figures: IK arms, footwork, crouching, head following the ball
+- [x] 40. Pixel fonts; menus and HUD drawn as pixel windows
+- [x] 41. Sound-chip sounds and jingles
+- [x] 42. Paddle follows the pointer at an even pace
+- [x] 43. Ball drawn between physics steps; opponent paddle on a spring
+- [x] 44. Tests for the screen setting; practice test step made immune to long rallies
+
 ## Log
 
 - **1 Spec** — `SPEC.md` covers game design, physics, netcode, message table, file layout and acceptance checks.
@@ -85,6 +97,16 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **31 Server deploy** — README has a Render deploy link for this repository. `render.yaml` uses the same fields as Render's current Node examples. The Pages workflow now tells "Pages is off" (a notice, nothing published) apart from "could not read the setting" (a warning, and it tries to publish). A manual run of the workflow on `main` built the copy and skipped publishing, as intended while Pages is off.
 - **32 Published** — the owner switched Pages on; the Pages workflow then built and deployed commit `427820d`, and GitHub reports the deployment live at <https://richik-p.github.io/TableTennisOnline/>. It is the practice-only copy (computer opponent) until a match server address is set. The development session cannot open that address, so the live page itself was not looked at from here: what was checked is GitHub's deployment status, that the uploaded copy is the size of a local build of the same commit, and that the same build passes the static-copy and browser tests when served from a sub-folder.
 
+- **36 Retro picture** — `public/js/scene.js` draws the scene into a low-resolution target (about 330 pixels on the short side) and scales it up with hard edges through a pass that converts to sRGB, darkens the corners, applies a 4×4 ordered dither with 31 levels per channel and adds a scanline per pixel row. "Screen: sharp" on the menu turns it off; the choice is kept in `localStorage`.
+- **37 Hall** — red court floor, barriers with pixel-lettered signs, stands with a two-frame crowd texture that animates faster after long rallies and game points, walls, banner, windows and roof lamps; one spotlight with hard shadows plus hemisphere and fill lights, and fog. Signs and the scoreboard are redrawn once the pixel font has loaded.
+- **38 Table and kit** — blue table on legs, net with posts, a 3D flip scoreboard, red/black paddles, a white ball with a dark outline (so it stays readable at low resolution), blob shadow, bounce marks, sparks on hard hits, a short camera shake.
+- **39 Players** — low-poly figures; two-bone IK puts the hand on the paddle, a spring moves the body sideways, the figure steps and crouches toward wide or low balls, the head turns to the ball and the feet shuffle. The opponent is always shown; your own figure only in the menu fly-around.
+- **40 Fonts and screens** — Press Start 2P and VT323 (`@fontsource` 5.3.1 Latin files) in `public/fonts/` with their OFL licences; `server/index.js` serves `.woff2` and `.txt` with the right types. `style.css` rewritten as pixel windows, press-down buttons, a dithered backdrop behind overlays; every ID and class kept.
+- **41 Sounds** — `public/js/audio.js`: chip-style paddle, table, floor and net knocks, square-wave jingles for point and game won or lost, a blip on menu buttons.
+- **42 Even paddle** — `public/js/input.js` keeps 120 ms of pointer reports (coalesced ones included) and the paddle is placed where the pointer was 7 ms before the frame. Measured with a synthetic 125 Hz pointer moving at constant speed: the frame-to-frame change in paddle speed went from 6–47% (newest pointer position, varies by run) to 0.2–4%. Late reports are extrapolated for at most 8 ms, taken back gradually from 12 ms late, so a pointer that stops leaves the paddle where it stopped.
+- **43 Even ball and opponent** — the ball is drawn between the last two 240 Hz physics steps; over a practice rally the frame-to-frame change in the ball's drawn speed went from 4.0% to 0.1%. The opponent's paddle follows on a critically damped spring and jumps to the contact point on their hit. Paddles lean and tilt with their speed.
+- **44 Tests** — the browser test now switches the screen setting, reloads, and checks it was kept. The practice-only step had once timed out when the test player and the easy bot rallied past the 60 s limit; the test player now lets every fourth ball go. All suites pass: unit and protocol (42), browser, soak (300 players, 7,574 games started, 0 rooms left, heap 7.3 → 10.4 MB). Software rendering here: 1280×720 about 19 fps (23 before this milestone; 16 with the sharp setting), 640×360 61 fps, a 390×844 phone 47–55 fps.
+
 ## Notes
 
 - The GitHub repository uses SHA-256 object IDs; the local clone had been created as SHA-1 and could not push, so it was rebuilt as SHA-256 with the same commits.
@@ -92,4 +114,4 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - The browser in this sandbox may not open WebSockets to anything but localhost, so in the network run here the guest joined through the network address as a plain socket rather than as a second browser page; the test uses a browser guest wherever the browser allows it.
 - Not tried yet: the Pages workflow publishing for real (Pages has to be switched on in the repository settings first) and `render.yaml` on a Render account.
 - Repository settings (default branch, Pages, variables) and branch deletion cannot be changed from the development session; the owner does those on GitHub.
-- Headless Chromium here renders in software (about 23 fps at 1280×720), so the browser test uses a 640×360 window to hold 60 fps.
+- Headless Chromium here renders in software (about 19 fps at 1280×720 with the retro hall), so the browser test uses a 640×360 window to hold 60 fps. A real graphics card is far faster; the low internal resolution also keeps the retro picture cheap on phones.

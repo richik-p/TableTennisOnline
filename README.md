@@ -59,6 +59,8 @@ Settings (environment variables):
 - **Click**, tap or press **Space** to serve. The ball follows your paddle
   sideways before you serve.
 - First to 11, win by 2. Serve changes every two points.
+- **Screen: retro / sharp** on the menu switches between the pixelated
+  old-console picture and a full-resolution one. The page remembers it.
 
 Modes: **Quick match** pairs you with the next player who asks, **Play a
 friend** gives you a 4-letter code and an invite link, and **Easy / Medium /
@@ -196,3 +198,6 @@ test/     unit, protocol, browser and stress tests
 No build step when the Node server hosts the page. The only dependencies are [`ws`](https://github.com/websockets/ws)
 on the server and [`three`](https://threejs.org) for rendering, which the
 server hands to the browser straight from `node_modules`.
+
+The pixel fonts in `public/fonts/` are Press Start 2P and VT323, both under the
+SIL Open Font License; the licence texts are next to them.

@@ -479,6 +479,23 @@ $('btn-mute').addEventListener('click', () => {
 });
 showMute();
 
+// Retro (low resolution, dithered) or sharp picture; remembered.
+function showScreenMode() {
+  const btn = $('btn-screen');
+  btn.textContent = scene.retro ? 'Screen: retro' : 'Screen: sharp';
+  btn.setAttribute('aria-pressed', String(scene.retro));
+}
+$('btn-screen').addEventListener('click', () => {
+  scene.setRetro(!scene.retro);
+  showScreenMode();
+});
+showScreenMode();
+
+// Every button clicks like an old menu.
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('.btn, .chip, .icon-btn')) sound.blip();
+});
+
 $('btn-react').addEventListener('click', () => {
   const open = $('reactions').hidden;
   $('reactions').hidden = !open;
