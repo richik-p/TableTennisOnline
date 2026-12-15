@@ -43,11 +43,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          if [ "$(gh api "repos/$REPO/pages" --jq .build_type 2>/dev/null)" = "workflow" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
+          if out=$(gh api "repos/$REPO/pages" --jq .build_type 2>&1); then
+            if [ "$out" = "workflow" ]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Nothing was published: GitHub Pages publishes from a branch here. Settings → Pages → Source: GitHub Actions, then run this workflow again."
+            fi
+          elif echo "$out" | grep -q "HTTP 404"; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Nothing was published: GitHub Pages is not switched on for this repository. Settings → Pages → Source: GitHub Actions, then run this workflow again."
+          else
+            # The setting could not be read, so try to publish and let that step say why if it fails.
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not read the GitHub Pages setting: $out"
           fi
       - if: steps.pages.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@v5

@@ -85,9 +85,21 @@ process.
 - The server reads its port from `PORT`. Behind HTTPS the page switches to
   `wss://` by itself. On `SIGTERM` it closes its connections and exits.
 
-`render.yaml` describes exactly that for [Render](https://render.com) (New →
-Blueprint → pick this repository). It has not been tried on a Render account
-yet. Or use the `Dockerfile`:
+The quickest way is [Render](https://render.com), which has a free plan and
+reads `render.yaml` from this repository:
+
+1. Open
+   <https://render.com/deploy?repo=https://github.com/richik-p/TableTennisOnline>
+   and sign in (signing in with GitHub works).
+2. Confirm the service it proposes. When the build finishes, Render shows the
+   address, something like `https://table-tennis-online.onrender.com`.
+
+That address is the whole game: open it, choose **Play a friend** and send the
+link. The free plan puts the server to sleep after a quiet spell, so the first
+visit after a break takes up to a minute to load. This blueprint has not been
+tried on a Render account yet.
+
+Or use the `Dockerfile`:
 
 ```bash
 docker build -t table-tennis-online .

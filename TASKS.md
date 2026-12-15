@@ -38,6 +38,15 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - [x] 28. Browser test covers the network invite link and the static copy
 - [x] 29. Hosting guide: one host for everything, or GitHub Pages plus a match server
 
+### Milestone 4: live
+
+- [x] 30. `main` is the default branch (done by the owner in the repository settings)
+- [x] 31. One-step server deploy: Render link and blueprint checked against Render's own examples
+- [ ] 32. GitHub Pages switched on (Settings → Pages → Source: GitHub Actions) and the page published
+- [ ] 33. Match server running on a host
+- [ ] 34. `GAME_SERVER_URL` set, so the published page offers online play
+- [ ] 35. Two people play a game on the live address
+
 ## Log
 
 - **1 Spec** — `SPEC.md` covers game design, physics, netcode, message table, file layout and acceptance checks.
@@ -72,10 +81,14 @@ Checked off as each one is finished. See [SPEC.md](SPEC.md) for the design.
 - **28 Browser test** — two more runs. Network: the host on `localhost` gets a link with the machine's address and a guest joins through it. Static copy, served from sub-folders of another origin: practice-only plays the computer and ignores invite links, the online copy seats two players through a match server on a different address, and the third copy waits for a server that starts late.
 - **29 Hosting guide** — README sections "Play with someone" and "Put it online"; `render.yaml` blueprint for the server.
 
+- **30 Default branch** — switched to `main` by the owner; this had to be done in the GitHub settings.
+- **31 Server deploy** — README has a Render deploy link for this repository. `render.yaml` uses the same fields as Render's current Node examples. The Pages workflow now tells "Pages is off" (a notice, nothing published) apart from "could not read the setting" (a warning, and it tries to publish). A manual run of the workflow on `main` built the copy and skipped publishing, as intended while Pages is off.
+
 ## Notes
 
 - The GitHub repository uses SHA-256 object IDs; the local clone had been created as SHA-1 and could not push, so it was rebuilt as SHA-256 with the same commits.
 - Building the image here needed the base image from a mirror and the sandbox proxy's certificate passed in, because Docker Hub rate-limits this network; the committed `Dockerfile` is the plain version.
 - The browser in this sandbox may not open WebSockets to anything but localhost, so in the network run here the guest joined through the network address as a plain socket rather than as a second browser page; the test uses a browser guest wherever the browser allows it.
 - Not tried yet: the Pages workflow publishing for real (Pages has to be switched on in the repository settings first) and `render.yaml` on a Render account.
+- Repository settings (default branch, Pages, variables) and branch deletion cannot be changed from the development session; the owner does those on GitHub.
 - Headless Chromium here renders in software (about 23 fps at 1280×720), so the browser test uses a 640×360 window to hold 60 fps.
